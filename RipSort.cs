@@ -1,0 +1,1329 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+using System.Xml.Linq;
+
+[assembly: System.Reflection.AssemblyTitle("Rip Sort")]
+[assembly: System.Reflection.AssemblyProduct("Rip Sort")]
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        if (args.Length == 1 && args[0] == "--self-test")
+        {
+            ExportPlan.SelfTest();
+            return;
+        }
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.Run(new Organizer());
+    }
+}
+
+internal sealed class Clip
+{
+    public string Path;
+    public TimeSpan Duration;
+    public string Name;
+    public string Category = "extras";
+}
+
+internal sealed class ExportPlan
+{
+    public readonly List<KeyValuePair<string, string>> Files = new List<KeyValuePair<string, string>>();
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetDiskFreeSpaceEx(string directory, out ulong available, out ulong total, out ulong free);
+
+    public List<string> Check(string root, out long bytes, out ulong? available)
+    {
+        bytes = 0;
+        available = null;
+        var issues = new List<string>();
+        foreach (var file in Files)
+        {
+            try { bytes += new FileInfo(file.Key).Length; }
+            catch (IOException) { issues.Add("Source unavailable: " + file.Key); }
+            catch (UnauthorizedAccessException) { issues.Add("Source inaccessible: " + file.Key); }
+            string destination = file.Value;
+            while (destination != null)
+            {
+                if (File.Exists(destination) || (destination == file.Value && Directory.Exists(destination)))
+                {
+                    issues.Add("Destination is already in use: " + destination);
+                    break;
+                }
+                if (Directory.Exists(destination)) break;
+                destination = Path.GetDirectoryName(destination);
+            }
+        }
+        string directory = root;
+        while (directory != null && !Directory.Exists(directory))
+            directory = Path.GetDirectoryName(directory);
+        if (directory == null) issues.Add("Destination drive or share is unavailable: " + root);
+        else
+        {
+            ulong usable, total, free;
+            if (GetDiskFreeSpaceEx(directory.TrimEnd('\\') + "\\", out usable, out total, out free))
+            {
+                available = usable;
+                if (usable < (ulong)bytes) issues.Add("There is insufficient space at the destination.");
+            }
+        }
+        return issues;
+    }
+
+    public ExportPlan(string root, string movie, IEnumerable<Clip> clips)
+    {
+        ValidateName(movie);
+        var selected = clips.Where(clip => clip.Category != "Skip").ToList();
+        if (selected.Count == 0) throw new InvalidOperationException("Select at least one clip to export.");
+        bool multipleVersions = selected.Count(clip => clip.Category == "Main feature") > 1;
+        var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string movieFolder = Path.Combine(root, movie);
+        foreach (Clip clip in selected)
+        {
+            bool main = clip.Category == "Main feature";
+            string name = main && !multipleVersions ? movie : clip.Name.Trim();
+            if (main && string.IsNullOrWhiteSpace(name))
+                throw new InvalidOperationException("Enter a version label for each main feature.");
+            ValidateName(name);
+            if (main && multipleVersions) name = movie + " - " + name;
+            string folder = main ? movieFolder : Path.Combine(movieFolder, clip.Category);
+            string destination = Path.Combine(folder, name + ".mkv");
+            if (!destinations.Add(destination))
+                throw new IOException("Two clips have the same destination. Choose a different name.\n\n" + destination);
+            Files.Add(new KeyValuePair<string, string>(clip.Path, destination));
+        }
+    }
+
+    private static void ValidateName(string name)
+    {
+        string[] reserved = { "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$" };
+        string stem = name.Split('.')[0].TrimEnd().ToUpperInvariant();
+        bool device = stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) &&
+            "123456789¹²³".Contains(stem[3]);
+        if (string.IsNullOrWhiteSpace(name) || name.EndsWith(".") ||
+            name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || reserved.Contains(stem) || device)
+            throw new InvalidOperationException("Enter a valid Windows file or folder name.\n\n" + name);
+    }
+
+    public void Copy(string root, IProgress<string> progress)
+    {
+        string staging = Path.Combine(root, ".rip-sort-" + Guid.NewGuid().ToString("N"));
+        var completed = new List<string>();
+        Directory.CreateDirectory(staging);
+        try
+        {
+            for (int i = 0; i < Files.Count; i++)
+            {
+                progress.Report(string.Format("Copying {0} of {1} — {2}", i + 1, Files.Count, Path.GetFileName(Files[i].Key)));
+                File.Copy(Files[i].Key, Path.Combine(staging, i.ToString()), false);
+            }
+            for (int i = 0; i < Files.Count; i++)
+            {
+                string destination = Files[i].Value;
+                Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                File.Move(Path.Combine(staging, i.ToString()), destination);
+                completed.Add(destination);
+            }
+        }
+        catch (Exception error)
+        {
+            var remaining = new List<string>();
+            foreach (string destination in completed)
+            {
+                try { File.Delete(destination); }
+                catch (IOException) { remaining.Add(destination); }
+                catch (UnauthorizedAccessException) { remaining.Add(destination); }
+            }
+            if (remaining.Count > 0)
+                throw new IOException(error.Message + "\n\nThese exported files could not be rolled back:\n" + string.Join("\n", remaining), error);
+            throw;
+        }
+        finally
+        {
+            try { Directory.Delete(staging, true); }
+            catch (IOException) { progress.Report("Temporary copies may remain in " + staging); }
+            catch (UnauthorizedAccessException) { progress.Report("Temporary copies may remain in " + staging); }
+        }
+    }
+
+    public static void SelfTest()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "DiscOrganizerTest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string source = Path.Combine(root, "source.mkv");
+            File.WriteAllText(source, "test");
+            string discTwo = Directory.CreateDirectory(Path.Combine(root, "Disc 2")).FullName;
+            string discThree = Directory.CreateDirectory(Path.Combine(root, "Disc 3")).FullName;
+            string featurette = Path.Combine(discTwo, "source.mkv");
+            string interview = Path.Combine(discThree, "source.mkv");
+            File.WriteAllText(featurette, "featurette");
+            File.WriteAllText(interview, "interview");
+            var clips = new[] {
+                new Clip { Path = source, Name = "Movie clip", Category = "Main feature" },
+                new Clip { Path = featurette, Name = "Making of", Category = "featurettes" },
+                new Clip { Path = interview, Name = "Cast interview", Category = "interviews" },
+                new Clip { Path = source, Name = "Studio logo", Category = "Skip" }
+            };
+            var plan = new ExportPlan(root, "Example (2001)", clips);
+            long bytes;
+            ulong? available;
+            if (plan.Check(root, out bytes, out available).Count != 0 || bytes != 23 || !available.HasValue)
+                throw new Exception("Export preflight did not report the expected size and available space.");
+            var missing = new ExportPlan(root, "Missing", new[] { new Clip { Path = Path.Combine(root, "missing.mkv"), Name = "Missing" } });
+            if (missing.Check(root, out bytes, out available).Count != 1)
+                throw new Exception("Export preflight did not report the missing source.");
+            plan.Copy(root, new Progress<string>());
+            string movie = Path.Combine(root, "Example (2001)");
+            if (File.ReadAllText(Path.Combine(movie, "Example (2001).mkv")) != "test" ||
+                File.ReadAllText(Path.Combine(movie, "featurettes", "Making of.mkv")) != "featurette" ||
+                File.ReadAllText(Path.Combine(movie, "interviews", "Cast interview.mkv")) != "interview" ||
+                Directory.GetFiles(movie, "*.mkv", SearchOption.AllDirectories).Length != 3 || !clips.All(clip => File.Exists(clip.Path)))
+                throw new Exception("Export verification failed.");
+            if (plan.Check(root, out bytes, out available).Count != 3)
+                throw new Exception("Expected the second export to report three collisions.");
+            string versionFolder = "Clerks (1994) [imdbid-tt0109445]";
+            var versions = new[] {
+                new Clip { Path = source, Name = "01 Theatrical Cut", Category = "Main feature" },
+                new Clip { Path = featurette, Name = "02 IFFM Cut", Category = "Main feature" },
+                clips[2]
+            };
+            var versionPlan = new ExportPlan(root, versionFolder, versions);
+            versionPlan.Copy(root, new Progress<string>());
+            string versionDestination = Path.Combine(root, versionFolder);
+            if (File.ReadAllText(Path.Combine(versionDestination, versionFolder + " - 01 Theatrical Cut.mkv")) != "test" ||
+                File.ReadAllText(Path.Combine(versionDestination, versionFolder + " - 02 IFFM Cut.mkv")) != "featurette" ||
+                !File.Exists(Path.Combine(versionDestination, "interviews", "Cast interview.mkv")))
+                throw new Exception("Multiple-version export verification failed.");
+            versions[1].Name = "01 theatrical cut";
+            try { new ExportPlan(root, versionFolder, versions); }
+            catch (IOException) { return; }
+            throw new Exception("Expected duplicate version labels to report a collision.");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+}
+
+internal sealed class Organizer : Form
+{
+    private const string DefaultRipFolder = @"C:\video";
+    private static readonly Color Canvas = Color.FromArgb(16, 17, 19);
+    private static readonly Color Surface = Color.FromArgb(32, 33, 36);
+    private static readonly Color Border = Color.FromArgb(57, 58, 61);
+    private static readonly Color Ink = Color.FromArgb(243, 240, 233);
+    private static readonly Color Gold = Color.FromArgb(218, 169, 48);
+    private static readonly Color Selected = Color.FromArgb(82, 61, 23);
+    private readonly TextBox movie = new TextBox { Dock = DockStyle.Fill };
+    private readonly DataGridView grid = new DataGridView {
+        Dock = DockStyle.Fill, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+        AllowUserToResizeRows = false, RowHeadersVisible = false, MultiSelect = false,
+        SelectionMode = DataGridViewSelectionMode.FullRowSelect, BackgroundColor = Color.White,
+        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
+    };
+    private readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly Button open = new Button { Text = "Open rip folder", AutoSize = true };
+    private readonly Button addDisc = new Button { Text = "Add disc folder", AutoSize = true, Enabled = false };
+    private readonly Button matchExtras = new Button { Text = "Match pasted extras", AutoSize = true, Enabled = false };
+    private readonly Button categorize = new Button { Text = "Auto-categorize", AutoSize = true, Enabled = false };
+    private readonly Button resume = new Button { Text = "Resume draft", AutoSize = true };
+    private readonly Button reset = new Button { Text = "Reset", AutoSize = true, Enabled = false, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+    private readonly HashSet<string> discFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    private readonly Button export = new Button { Text = "Review and export", AutoSize = true, Enabled = false };
+    private readonly FlowLayoutPanel playback = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+    private readonly string vlc = new[] {
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+    }.Where(folder => !string.IsNullOrEmpty(folder))
+     .Select(folder => Path.Combine(folder, "VideoLAN", "VLC", "vlc.exe")).FirstOrDefault(File.Exists);
+    private string sourceFolder;
+    private bool busy;
+    private readonly string draftPath;
+    private Guid draftId = Guid.NewGuid();
+    private string DraftDirectory { get { return Path.Combine(Path.GetDirectoryName(draftPath), "movies"); } }
+    private string ExportPreference { get { return Path.Combine(Path.GetDirectoryName(draftPath), "export-folder.txt"); } }
+    private readonly Timer draftTimer = new Timer { Interval = 700 };
+
+    public Organizer(string draftFile = null)
+    {
+        // Keep the existing storage location so drafts and export preferences carry over.
+        draftPath = draftFile ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "JellyfinDiscOrganizer", "draft.xml");
+        Text = "Rip Sort";
+        ClientSize = new Size(1000, 575);
+        MinimumSize = new Size(720, 410);
+        StartPosition = FormStartPosition.CenterScreen;
+        Font = new Font("Segoe UI", 10);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        BackColor = Canvas;
+        ForeColor = Ink;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        var logo = new PictureBox { Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(56, 56) };
+        using (var logoStream = typeof(Organizer).Assembly.GetManifestResourceStream("DiscLogo"))
+        {
+            if (logoStream != null)
+            {
+                using (var image = Image.FromStream(logoStream))
+                {
+                    logo.Image.Dispose();
+                    logo.Image = new Bitmap(image);
+                }
+            }
+        }
+        logo.Disposed += delegate { logo.Image.Dispose(); };
+        var header = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1,
+            Margin = new Padding(0, 0, 0, 8) };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.Controls.Add(logo, 0, 0);
+        header.Controls.Add(new Label { Text = Text, AutoSize = true, Font = new Font(Font.FontFamily, 19, FontStyle.Bold),
+            ForeColor = Gold, Margin = new Padding(8, 13, 0, 0) }, 1, 0);
+        StyleButton(reset, false);
+        reset.ForeColor = Color.FromArgb(181, 179, 174);
+        header.Controls.Add(reset, 2, 0);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, RowCount = 6 };
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        toolbar.Controls.Add(open);
+        toolbar.Controls.Add(addDisc);
+        toolbar.Controls.Add(resume);
+        toolbar.Controls.Add(matchExtras);
+        toolbar.Controls.Add(categorize);
+        toolbar.Controls.Add(export);
+        StyleButton(open, false);
+        StyleButton(addDisc, false);
+        StyleButton(resume, false);
+        StyleButton(matchExtras, false);
+        StyleButton(categorize, false);
+        StyleButton(export, true);
+        var title = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
+        title.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        title.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        title.Controls.Add(new Label { Text = "Movie folder", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+        title.Controls.Add(movie, 1, 0);
+        movie.BackColor = Surface;
+        movie.ForeColor = Ink;
+        movie.BorderStyle = BorderStyle.FixedSingle;
+        grid.BackgroundColor = Canvas;
+        grid.GridColor = Border;
+        grid.EnableHeadersVisualStyles = false;
+        grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+        grid.ColumnHeadersHeight = 34;
+        grid.RowTemplate.Height = 29;
+        grid.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle {
+            BackColor = Surface, ForeColor = Gold, SelectionBackColor = Surface, SelectionForeColor = Gold
+        };
+        grid.DefaultCellStyle = new DataGridViewCellStyle {
+            BackColor = Color.FromArgb(24, 25, 28), ForeColor = Ink, SelectionBackColor = Selected, SelectionForeColor = Ink
+        };
+        grid.AlternatingRowsDefaultCellStyle.BackColor = Surface;
+
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Disc / Source file", ReadOnly = true, FillWeight = 38, SortMode = DataGridViewColumnSortMode.NotSortable });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Runtime", ReadOnly = true, FillWeight = 13, SortMode = DataGridViewColumnSortMode.NotSortable });
+        var category = new DataGridViewComboBoxColumn { HeaderText = "Category", FillWeight = 22, FlatStyle = FlatStyle.Flat };
+        category.Items.AddRange("Main feature", "extras", "behind the scenes", "deleted scenes", "interviews",
+            "scenes", "samples", "shorts", "featurettes", "clips", "other", "trailers", "Skip");
+        grid.Columns.Add(category);
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Extra name / version label",
+            ToolTipText = "For multiple main features, enter a unique version label for each cut.",
+            FillWeight = 27, SortMode = DataGridViewColumnSortMode.NotSortable });
+
+        playback.Controls.Add(new Label { Text = "Play selected clip", AutoSize = true, Padding = new Padding(0, 7, 5, 0) });
+        AddPlaybackButton("Start", 0);
+        AddPlaybackButton("25%", 0.25);
+        AddPlaybackButton("50%", 0.5);
+        AddPlaybackButton("75%", 0.75);
+        layout.Controls.Add(header, 0, 0);
+        layout.Controls.Add(toolbar, 0, 1);
+        layout.Controls.Add(title, 0, 2);
+        layout.Controls.Add(grid, 0, 3);
+        layout.Controls.Add(playback, 0, 4);
+        layout.Controls.Add(status, 0, 5);
+        Controls.Add(layout);
+
+        open.Click += delegate { OpenFolder(false); };
+        addDisc.Click += delegate { OpenFolder(true); };
+        resume.Click += delegate { ResumeDraft(); };
+        reset.Click += delegate { ResetMovie(); };
+        matchExtras.Click += delegate { MatchExtras(); };
+        categorize.Click += delegate { CategorizeExtras(); };
+        export.Click += async delegate { await Export(); };
+        grid.CellMouseClick += delegate(object sender, DataGridViewCellMouseEventArgs args) {
+            if (args.Button != MouseButtons.Left || args.RowIndex < 0) return;
+            var cell = grid.Rows[args.RowIndex].Cells[args.ColumnIndex];
+            if (cell != grid.CurrentCell || cell.ReadOnly) return;
+            if (!grid.IsCurrentCellInEditMode && !grid.BeginEdit(true)) return;
+            var editor = grid.EditingControl as TextBox;
+            if (editor != null) editor.SelectAll();
+            var dropdown = grid.EditingControl as ComboBox;
+            if (dropdown != null) dropdown.DroppedDown = true;
+        };
+        grid.CellDoubleClick += delegate(object sender, DataGridViewCellEventArgs args) {
+            if (args.RowIndex >= 0 && args.ColumnIndex == 0) Play(0);
+        };
+        grid.SelectionChanged += delegate { UpdatePlayback(); };
+        grid.CurrentCellDirtyStateChanged += delegate {
+            if (grid.IsCurrentCellDirty && grid.CurrentCell is DataGridViewComboBoxCell)
+                grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+        };
+        status.Text = "Open a folder containing the MKV files from one DVD.";
+        try { RestoreDraft(); }
+        catch (Exception error) { status.Text = "Could not restore draft. " + error.Message; }
+        movie.TextChanged += delegate { ScheduleDraftSave(); };
+        grid.CellValueChanged += delegate { ScheduleDraftSave(); };
+        draftTimer.Tick += delegate {
+            draftTimer.Stop();
+            try { SaveDraft(); }
+            catch (Exception error) { status.Text = "Could not save draft. " + error.Message; }
+        };
+        FormClosing += CloseWithDraft;
+        Disposed += delegate { draftTimer.Dispose(); };
+        UpdatePlayback();
+    }
+
+    private void ScheduleDraftSave()
+    {
+        draftTimer.Stop();
+        draftTimer.Start();
+    }
+
+    private void ResetMovie()
+    {
+        if (MessageBox.Show(this, "Clear this movie and discard its saved draft? Your MKVs and other movie drafts will stay on disk.",
+            "Reset current movie", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+        try
+        {
+            if (Directory.Exists(DraftDirectory))
+                File.Delete(Path.Combine(DraftDirectory, draftId.ToString("N") + ".xml"));
+            if (Directory.Exists(Path.GetDirectoryName(draftPath))) File.Delete(draftPath);
+            grid.CancelEdit();
+            grid.Rows.Clear();
+            discFolders.Clear();
+            movie.Clear();
+            draftTimer.Stop();
+            draftId = Guid.NewGuid();
+            sourceFolder = null;
+            SetBusy(false);
+            UpdatePlayback();
+            status.Text = "Current movie cleared. Open a rip folder to start again.";
+        }
+        catch (Exception error) { ShowError(error); }
+    }
+
+    private void SaveDraft()
+    {
+        if (grid.Rows.Count == 0) return;
+        var draft = new XElement("draft", new XAttribute("movie", movie.Text), new XAttribute("id", draftId),
+            new XAttribute("lastFolder", sourceFolder ?? ""),
+            grid.Rows.Cast<DataGridViewRow>().Select(row => {
+                var clip = (Clip)row.Tag;
+                return new XElement("clip",
+                    new XAttribute("path", clip.Path),
+                    new XAttribute("source", Convert.ToString(row.Cells[0].Value)),
+                    new XAttribute("ticks", clip.Duration.Ticks),
+                    new XAttribute("category", Convert.ToString(row.Cells[2].Value)),
+                    new XAttribute("name", Convert.ToString(row.Cells[3].Value)));
+            }));
+        WriteDraft(draftPath, draft);
+    }
+
+    private static void WriteDraft(string path, XElement draft)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            draft.Save(temporary);
+            if (File.Exists(path)) File.Replace(temporary, path, null);
+            else File.Move(temporary, path);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    private void RestoreDraft()
+    {
+        if (File.Exists(draftPath)) LoadDraft(XElement.Load(draftPath));
+    }
+
+    private void ArchiveDraft()
+    {
+        if (grid.Rows.Count == 0) return;
+        if (!grid.EndEdit()) throw new InvalidOperationException("Finish editing the current clip first.");
+        SaveDraft();
+        WriteDraft(Path.Combine(DraftDirectory, draftId.ToString("N") + ".xml"), XElement.Load(draftPath));
+    }
+
+    private void ResumeDraft()
+    {
+        try
+        {
+            if (!Directory.Exists(DraftDirectory))
+            {
+                status.Text = "Other movie drafts appear here after you open a new movie.";
+                return;
+            }
+            using (var dialog = new Form { Text = "Resume draft", StartPosition = FormStartPosition.CenterParent,
+                ClientSize = new Size(610, 340), Font = Font, BackColor = Canvas, ForeColor = Ink, Icon = Icon })
+            {
+                var list = new ListBox { Dock = DockStyle.Fill, BackColor = Surface, ForeColor = Ink, DisplayMember = "Key" };
+                foreach (string path in Directory.GetFiles(DraftDirectory, "*.xml").OrderByDescending(File.GetLastWriteTime))
+                {
+                    if (Path.GetFileNameWithoutExtension(path) == draftId.ToString("N")) continue;
+                    try
+                    {
+                        XElement draft = XElement.Load(path);
+                        var clip = draft.Element("clip");
+                        if (clip == null) continue;
+                        string label = (string)draft.Attribute("movie") + "  ·  " + Path.GetDirectoryName((string)clip.Attribute("path"));
+                        list.Items.Add(new KeyValuePair<string, XElement>(label, draft));
+                    }
+                    catch (System.Xml.XmlException) { }
+                }
+                if (list.Items.Count == 0)
+                {
+                    status.Text = "There are no other saved movie drafts.";
+                    return;
+                }
+                var button = new Button { Text = "Resume selected movie", Dock = DockStyle.Bottom, AutoSize = true, DialogResult = DialogResult.OK };
+                StyleButton(button, true);
+                list.SelectedIndex = 0;
+                dialog.Controls.Add(list);
+                dialog.Controls.Add(button);
+                dialog.AcceptButton = button;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                ArchiveDraft();
+                LoadDraft(((KeyValuePair<string, XElement>)list.SelectedItem).Value);
+                SaveDraft();
+            }
+        }
+        catch (Exception error) { ShowError(error); }
+    }
+
+    private void LoadDraft(XElement draft)
+    {
+        var categories = ((DataGridViewComboBoxColumn)grid.Columns[2]).Items;
+        var clips = draft.Elements("clip").Select(entry => {
+            string path = (string)entry.Attribute("path");
+            string category = (string)entry.Attribute("category");
+            if (string.IsNullOrEmpty(Path.GetDirectoryName(path)) || !Path.IsPathRooted(path) ||
+                category == null || !categories.Contains(category))
+                throw new InvalidDataException("The saved draft contains an invalid clip.");
+            return new KeyValuePair<string, Clip>((string)entry.Attribute("source"), new Clip {
+                Path = path,
+                Duration = TimeSpan.FromTicks((long)entry.Attribute("ticks")),
+                Category = category,
+                Name = (string)entry.Attribute("name") ?? ""
+            });
+        }).ToList();
+        if (clips.Count == 0) return;
+        if (!Guid.TryParse((string)draft.Attribute("id"), out draftId)) draftId = Guid.NewGuid();
+        grid.Rows.Clear();
+        discFolders.Clear();
+        sourceFolder = (string)draft.Attribute("lastFolder");
+        movie.Text = (string)draft.Attribute("movie") ?? "";
+        foreach (var entry in clips)
+        {
+            discFolders.Add(Path.GetDirectoryName(entry.Value.Path));
+            AddClipRow(entry.Key, entry.Value);
+        }
+        export.Enabled = true;
+        addDisc.Enabled = true;
+        matchExtras.Enabled = true;
+        categorize.Enabled = true;
+        reset.Enabled = true;
+        UpdatePlayback();
+        int missing = clips.Count(entry => !File.Exists(entry.Value.Path));
+        status.Text = missing == 0
+            ? string.Format("Restored draft with {0} clips from {1} disc folder(s).", clips.Count, discFolders.Count)
+            : string.Format("Draft restored. {0} source files are unavailable. Reconnect the drive or restore the files before exporting.", missing);
+    }
+
+    private void CloseWithDraft(object sender, FormClosingEventArgs args)
+    {
+        if (busy) { args.Cancel = true; return; }
+        if (!grid.EndEdit()) { args.Cancel = true; return; }
+        try { SaveDraft(); }
+        catch (Exception error)
+        {
+            if (args.CloseReason == CloseReason.WindowsShutDown) return;
+            args.Cancel = MessageBox.Show(this, "Could not save your latest edits. Close anyway?\n\n" + error.Message,
+                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes;
+        }
+    }
+
+    private void AddClipRow(string source, Clip clip)
+    {
+        int row = grid.Rows.Add(source, clip.Duration > TimeSpan.Zero
+            ? clip.Duration.ToString(@"hh\:mm\:ss") : "Unknown", clip.Category, clip.Name);
+        grid.Rows[row].Tag = clip;
+    }
+
+    private void AddPlaybackButton(string label, double fraction)
+    {
+        var button = new Button { Text = label, AutoSize = true, Tag = fraction };
+        StyleButton(button, false);
+        button.Click += delegate { Play(fraction); };
+        playback.Controls.Add(button);
+    }
+
+    private static void StyleButton(Button button, bool primary)
+    {
+        button.FlatStyle = FlatStyle.Flat;
+        button.BackColor = primary ? Gold : Surface;
+        button.ForeColor = primary ? Canvas : Ink;
+        button.FlatAppearance.BorderColor = primary ? Gold : Border;
+        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(239, 195, 75) : Selected;
+        button.Padding = new Padding(6, 2, 6, 2);
+        button.UseVisualStyleBackColor = false;
+    }
+
+    private void UpdatePlayback()
+    {
+        Clip clip = grid.CurrentRow == null ? null : grid.CurrentRow.Tag as Clip;
+        foreach (Button button in playback.Controls.OfType<Button>())
+            button.Enabled = vlc != null && clip != null && ((double)button.Tag == 0 || clip.Duration > TimeSpan.Zero);
+    }
+
+    private void OpenFolder(bool append)
+    {
+        string startingFolder = Directory.Exists(sourceFolder) ? sourceFolder : DefaultRipFolder;
+        if (append) startingFolder = Path.GetDirectoryName(startingFolder) ?? startingFolder;
+        using (var picker = new FolderBrowserDialog {
+            Description = "Select a folder containing MakeMKV rips",
+            ShowNewFolderButton = false,
+            SelectedPath = Directory.Exists(startingFolder) ? startingFolder : ""
+        })
+        {
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            try
+            {
+                string folder = picker.SelectedPath;
+                if (append && discFolders.Contains(folder))
+                    throw new IOException("This disc folder is already loaded.");
+                var paths = Directory.GetFiles(folder).Where(path => string.Equals(Path.GetExtension(path), ".mkv", StringComparison.OrdinalIgnoreCase)).ToList();
+                if (paths.Count == 0) throw new IOException("This folder contains no MKV files.");
+                var clips = ReadClips(folder, paths).OrderByDescending(clip => clip.Duration).ThenBy(clip => clip.Name).ToList();
+                if (!append)
+                {
+                    ArchiveDraft();
+                    draftId = Guid.NewGuid();
+                    movie.Text = new DirectoryInfo(folder).Name;
+                    grid.Rows.Clear();
+                    discFolders.Clear();
+                }
+                grid.EndEdit();
+                sourceFolder = folder;
+                discFolders.Add(folder);
+                string discLabel = "Disc " + discFolders.Count;
+                var usedNames = new HashSet<string>(grid.Rows.Cast<DataGridViewRow>()
+                    .Select(row => Convert.ToString(row.Cells[3].Value).Trim()), StringComparer.OrdinalIgnoreCase);
+                foreach (Clip clip in clips)
+                {
+                    string name = clip.Name;
+                    for (int suffix = 2; !usedNames.Add(clip.Name); suffix++)
+                        clip.Name = discLabel + " - " + name + (suffix == 2 ? "" : " (" + (suffix - 1) + ")");
+                    AddClipRow(discLabel + " / " + Path.GetFileName(clip.Path), clip);
+                }
+                export.Enabled = true;
+                addDisc.Enabled = true;
+                matchExtras.Enabled = true;
+                categorize.Enabled = true;
+                reset.Enabled = true;
+                ScheduleDraftSave();
+                UpdatePlayback();
+                status.Text = vlc == null ? "VLC was not found in the standard install folders. Export is still available."
+                    : string.Format("{0} clips from {1} disc folder(s). Choose the main feature and categorize the extras.", grid.Rows.Count, discFolders.Count);
+            }
+            catch (Exception error) { ShowError(error); }
+        }
+    }
+
+    private static IEnumerable<Clip> ReadClips(string folder, List<string> paths)
+    {
+        var clips = paths.Select(path => new Clip { Path = path, Name = Path.GetFileNameWithoutExtension(path) }).ToList();
+        Type shellType = Type.GetTypeFromProgID("Shell.Application");
+        if (shellType == null) return clips;
+        dynamic shell = null;
+        dynamic directory = null;
+        try
+        {
+            shell = Activator.CreateInstance(shellType);
+            directory = shell.NameSpace(folder);
+            if (directory == null) return clips;
+            foreach (Clip clip in clips)
+            {
+                dynamic item = null;
+                try
+                {
+                    item = directory.ParseName(Path.GetFileName(clip.Path));
+                    if (item == null) continue;
+                    object value = item.ExtendedProperty("System.Media.Duration");
+                    if (value is ulong && (ulong)value <= long.MaxValue)
+                        clip.Duration = TimeSpan.FromTicks((long)(ulong)value);
+                    else if (value is long)
+                        clip.Duration = TimeSpan.FromTicks((long)value);
+                }
+                catch (COMException) { }
+                finally { if (item != null) Marshal.ReleaseComObject(item); }
+            }
+        }
+        catch (COMException) { }
+        finally
+        {
+            if (directory != null) Marshal.ReleaseComObject(directory);
+            if (shell != null) Marshal.ReleaseComObject(shell);
+        }
+        return clips;
+    }
+
+    private void Play(double fraction)
+    {
+        if (grid.CurrentRow != null) PlayClip(grid.CurrentRow.Tag as Clip, fraction);
+    }
+
+    private void PlayClip(Clip clip, double fraction)
+    {
+        if (vlc == null || clip == null) return;
+        int seconds = (int)(clip.Duration.TotalSeconds * fraction);
+        try
+        {
+            string arguments = "--no-one-instance --no-one-instance-when-started-from-file --no-started-from-file" +
+                " --start-time=" + seconds + " \"" + clip.Path + "\"";
+            using (Process.Start(new ProcessStartInfo(vlc, arguments) {
+                UseShellExecute = false
+            })) { }
+        }
+        catch (Exception error) { ShowError(error); }
+    }
+
+    private async Task Export()
+    {
+        if (!grid.EndEdit() || grid.Rows.Count == 0) return;
+        var firstClip = (Clip)grid.Rows[0].Tag;
+        string defaultName = new DirectoryInfo(Path.GetDirectoryName(firstClip.Path)).Name;
+        if (string.Equals(movie.Text.Trim(), defaultName, StringComparison.OrdinalIgnoreCase) &&
+            MessageBox.Show(this, "The movie folder still uses the first rip folder's name:\n\n" +
+                movie.Text.Trim() + "\n\nAre you sure you want to continue with this name?",
+                "Confirm movie folder name", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+        {
+            movie.Focus();
+            movie.SelectAll();
+            return;
+        }
+        foreach (DataGridViewRow row in grid.Rows)
+        {
+            var clip = (Clip)row.Tag;
+            clip.Category = (string)row.Cells[2].Value;
+            clip.Name = Convert.ToString(row.Cells[3].Value);
+        }
+        try
+        {
+            string root = File.Exists(ExportPreference) ? File.ReadAllText(ExportPreference).Trim() : DefaultRipFolder;
+            if (string.IsNullOrWhiteSpace(root)) root = DefaultRipFolder;
+            var clips = grid.Rows.Cast<DataGridViewRow>().Select(row => (Clip)row.Tag).ToList();
+            ExportPlan plan;
+            if (!Confirm(clips, ref root, out plan)) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(ExportPreference));
+            File.WriteAllText(ExportPreference, root);
+            SetBusy(true);
+            string warning = "";
+            status.Text = "Preparing export...";
+            var progress = new Progress<string>(message => {
+                if (message.StartsWith("Temporary")) warning = message;
+                status.Text = message;
+            });
+            await Task.Run(() => plan.Copy(root, progress));
+            status.Text = string.Format("Exported {0} files to {1}. {2}", plan.Files.Count, root, warning);
+        }
+        catch (Exception error)
+        {
+            status.Text = "Export stopped.";
+            ShowError(error);
+        }
+        finally { SetBusy(false); }
+    }
+
+    private void MatchExtras()
+    {
+        if (!grid.EndEdit()) return;
+        using (var dialog = new Form { Text = "Match pasted extras", StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(760, 490), Font = Font, BackColor = Canvas, ForeColor = Ink, Icon = Icon })
+        {
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 3 };
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var input = new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical,
+                BackColor = Surface, ForeColor = Ink };
+            var description = new Label { Text = "Paste the Extras listing. Add disc folders in the same order as the listing.", AutoSize = true };
+            var action = new Button { Text = "Find matches", AutoSize = true };
+            StyleButton(action, true);
+            layout.Controls.Add(description, 0, 0);
+            layout.Controls.Add(input, 0, 1);
+            layout.Controls.Add(action, 0, 2);
+            dialog.Controls.Add(layout);
+            action.Click += delegate {
+                var groups = new Dictionary<Tuple<int, string, int>, List<int>>();
+                var introductions = new Dictionary<int, int>();
+                var entries = ParseExtraTimes(input.Text, discFolders.Count == 1 ? 1 : 0, groups, introductions);
+                var candidates = entries.Select(entry => grid.Rows.Cast<DataGridViewRow>().Where(row => {
+                    var clip = (Clip)row.Tag;
+                    return Convert.ToString(row.Cells[0].Value).StartsWith("Disc " + entry.Item1 + " / ", StringComparison.Ordinal)
+                        && clip.Duration > TimeSpan.Zero && Math.Abs(clip.Duration.TotalSeconds - entry.Item2) <= 2;
+                }).ToList()).ToList();
+                if (entries.Count == 0)
+                {
+                    description.Text = "No timed entries found. Include disc headings for a multi-disc listing.";
+                    return;
+                }
+                var choices = new DataGridViewRow[entries.Count];
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    if (candidates[i].Count != 1) continue;
+                    var row = candidates[i][0];
+                    if (candidates.Count(list => list.Contains(row)) == 1 && CanNameMatch(row, entries[i].Item1))
+                        choices[i] = row;
+                }
+                if (ReviewMatches(dialog, entries, candidates, choices))
+                {
+                    for (int i = 0; i < choices.Length; i++)
+                    {
+                        if (choices[i] == null) continue;
+                        choices[i].Cells[3].Value = entries[i].Item3;
+                        choices[i].Cells[2].Value = SuggestCategory(entries[i].Item3);
+                    }
+                    GuideRemainingMatches(dialog, entries, groups, choices, introductions);
+                    status.Text = "Match review complete. Review your selections before exporting.";
+                    dialog.Close();
+                }
+            };
+            dialog.ShowDialog(this);
+        }
+    }
+
+    private static bool CanNameMatch(DataGridViewRow row, int disc)
+    {
+        string original = Path.GetFileNameWithoutExtension(((Clip)row.Tag).Path);
+        string current = (string)row.Cells[3].Value ?? "";
+        string generated = "Disc " + disc + " - " + original;
+        return (string)row.Cells[2].Value == "extras" &&
+            (current == original || Regex.IsMatch(current, "^" + Regex.Escape(generated) + @"(?: \(\d+\))?$"));
+    }
+
+    private void CategorizeExtras()
+    {
+        if (!grid.EndEdit()) return;
+        int changed = 0;
+        foreach (DataGridViewRow row in grid.Rows)
+        {
+            if ((string)row.Cells[2].Value != "extras") continue;
+            string category = SuggestCategory(Convert.ToString(row.Cells[3].Value));
+            if (category == "extras") continue;
+            row.Cells[2].Value = category;
+            changed++;
+        }
+        status.Text = changed == 0 ? "No uncategorized extras had a recognizable category."
+            : string.Format("Categorized {0} extras. You can adjust any category in the list.", changed);
+    }
+
+    internal static string SuggestCategory(string name)
+    {
+        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        if (Regex.IsMatch(name, @"\b(?:making[ -]of|behind[ -]the[ -]scenes)\b", options)) return "behind the scenes";
+        if (Regex.IsMatch(name, @"\b(?:deleted|extended|alternate) scenes?\b", options)) return "deleted scenes";
+        if (Regex.IsMatch(name, @"\b(?:trailers?|teasers?)\b", options)) return "trailers";
+        if (Regex.IsMatch(name, @"\b(?:interviews?|Q\s*&\s*A|questions and answers)\b", options)) return "interviews";
+        if (Regex.IsMatch(name, @"\bfeaturettes?\b", options)) return "featurettes";
+        if (Regex.IsMatch(name, @"\bshort (?:film|from)\b|\bshort films?\b", options)) return "shorts";
+        if (Regex.IsMatch(name, @"\b(?:music videos?|MTV spots?|TV spots?|outtakes?|bloopers?)\b", options)) return "clips";
+        return "extras";
+    }
+
+    private void GuideRemainingMatches(Form owner, List<Tuple<int, int, string>> entries,
+        Dictionary<Tuple<int, string, int>, List<int>> groups, DataGridViewRow[] choices, Dictionary<int, int> introductions)
+    {
+        var handled = new HashSet<int>();
+        foreach (var note in introductions.OrderBy(item => item.Key))
+        {
+            var entry = entries[note.Key];
+            var rows = RowsOnDisc(entry.Item1).ToList();
+            int combined = entry.Item2 + note.Value;
+            var candidates = rows.Where(row => CanNameMatch(row, entry.Item1) && !choices.Contains(row) &&
+                Math.Abs(RuntimeSeconds(row) - combined) <= 6 &&
+                !entries.Any(other => other.Item1 == entry.Item1 && Math.Abs(RuntimeSeconds(row) - other.Item2) <= 2))
+                .OrderBy(row => Math.Abs(RuntimeSeconds(row) - combined)).ToList();
+            if (candidates.Count == 0) continue;
+
+            var covered = new List<DataGridViewRow>();
+            foreach (int seconds in new[] { entry.Item2, note.Value })
+            {
+                // Any competing listing or nearby rip leaves the standalone file for manual review.
+                var nearby = rows.Where(row => CanCover(row) && !candidates.Contains(row) &&
+                    Math.Abs(RuntimeSeconds(row) - seconds) < 3).ToList();
+                var standalone = seconds == entry.Item2 && choices[note.Key] != null
+                    ? choices[note.Key] : nearby.Count == 1 ? nearby[0] : null;
+                if (standalone != null && CanCover(standalone) && !covered.Contains(standalone) &&
+                    !choices.Where((row, index) => index != note.Key).Contains(standalone) &&
+                    !entries.Where((other, index) => index != note.Key && other.Item1 == entry.Item1)
+                        .Any(other => Math.Abs(RuntimeSeconds(standalone) - other.Item2) <= 6))
+                    covered.Add(standalone);
+            }
+            string details = "Disc " + entry.Item1 + " · " + DisplayRuntime(entry.Item2) + " video + " +
+                DisplayRuntime(note.Value) + " introduction = " + DisplayRuntime(combined) + "." +
+                Environment.NewLine + (covered.Count == 0
+                    ? "No standalone files could be identified confidently. Choosing the combined file will skip zero clips."
+                    : "These standalone clips will be marked Skip:" + Environment.NewLine +
+                        string.Join(Environment.NewLine, covered.Select(row => row.Cells[0].Value + "  " +
+                            DisplayRuntime(RuntimeSeconds(row)) + "  " + row.Cells[3].Value)));
+            var decision = ReviewOneMatch(owner, "Possible video with introduction", details,
+                entry.Item3 + " (with introduction)", combined, candidates, true, covered.Count > 0 ? "Use combined file and skip listed clips" : "Use combined file");
+            if (decision == DialogResult.Cancel) return;
+            if (decision != DialogResult.Yes) continue;
+            foreach (var row in covered) row.Cells[2].Value = "Skip";
+            handled.Add(note.Key);
+        }
+        foreach (var group in groups.Where(item => item.Value.Count > 1).OrderBy(item => item.Key.Item3))
+        {
+            int disc = group.Key.Item1;
+            var rows = RowsOnDisc(disc).ToList();
+            var members = FindGroupClips(group.Value, entries, rows, choices);
+            if (members == null || members.Any(row => !CanCover(row))) continue;
+            if (choices.Where((row, index) => row != null && !group.Value.Contains(index)).Any(members.Contains)) continue;
+            double combined = members.Sum(row => RuntimeSeconds(row));
+            double longestMember = members.Max(row => RuntimeSeconds(row));
+            var candidates = rows.Where(row => !members.Contains(row) && !choices.Contains(row) && CanNameMatch(row, disc)
+                && RuntimeSeconds(row) > longestMember && Math.Abs(RuntimeSeconds(row) - combined) <= 10
+                && !entries.Any(entry => entry.Item1 == disc && Math.Abs(RuntimeSeconds(row) - entry.Item2) <= 6))
+                .OrderBy(row => Math.Abs(RuntimeSeconds(row) - combined)).ToList();
+            if (candidates.Count == 0) continue;
+            string name = CleanExtraName(group.Key.Item2 + " - Play All");
+            string details = "Disc " + disc + " · Individual clips total " + DisplayRuntime(combined) +
+                ". If you use the compilation, these clips will be marked Skip:" + Environment.NewLine +
+                string.Join(Environment.NewLine, members.Select(row => row.Cells[0].Value + "  " +
+                    DisplayRuntime(RuntimeSeconds(row)) + "  " + row.Cells[3].Value));
+            var decision = ReviewOneMatch(owner, "Possible Play All compilation", details, name, combined, candidates, true);
+            if (decision == DialogResult.Cancel) return;
+            if (decision != DialogResult.Yes) continue;
+            foreach (var row in members) row.Cells[2].Value = "Skip";
+            foreach (int index in group.Value) handled.Add(index);
+        }
+
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (handled.Contains(i) || choices[i] != null) continue;
+            var entry = entries[i];
+            var rows = RowsOnDisc(entry.Item1).ToList();
+            if (rows.Any(row => (string)row.Cells[3].Value == entry.Item3 && Math.Abs(RuntimeSeconds(row) - entry.Item2) <= 6))
+                continue;
+            var candidates = rows
+                .Where(row => !choices.Contains(row) && CanNameMatch(row, entry.Item1)
+                    && Math.Abs(RuntimeSeconds(row) - entry.Item2) <= 6)
+                .OrderBy(row => Math.Abs(RuntimeSeconds(row) - entry.Item2)).ToList();
+            if (candidates.Count == 0) continue;
+            string details = "Disc " + entry.Item1 + " · Listed runtime " + DisplayRuntime(entry.Item2) +
+                Environment.NewLine + entry.Item3;
+            if (ReviewOneMatch(owner, "Review remaining matches", details, entry.Item3, entry.Item2, candidates, false)
+                == DialogResult.Cancel) return;
+        }
+    }
+
+    private IEnumerable<DataGridViewRow> RowsOnDisc(int disc)
+    {
+        string prefix = "Disc " + disc + " / ";
+        return grid.Rows.Cast<DataGridViewRow>().Where(row => Convert.ToString(row.Cells[0].Value)
+            .StartsWith(prefix, StringComparison.Ordinal) && RuntimeSeconds(row) > 0);
+    }
+
+    private static double RuntimeSeconds(DataGridViewRow row)
+    {
+        return ((Clip)row.Tag).Duration.TotalSeconds;
+    }
+
+    private static bool CanCover(DataGridViewRow row)
+    {
+        return (string)row.Cells[2].Value != "Main feature" && (string)row.Cells[2].Value != "Skip";
+    }
+
+    private static int TitleNumber(DataGridViewRow row)
+    {
+        var match = Regex.Match(Path.GetFileNameWithoutExtension(((Clip)row.Tag).Path), @"_t(\d+)$", RegexOptions.IgnoreCase);
+        int value;
+        return int.TryParse(match.Groups[1].Value, out value) ? value : -1;
+    }
+
+    private static List<DataGridViewRow> FindGroupClips(List<int> indices, List<Tuple<int, int, string>> entries,
+        List<DataGridViewRow> rows, DataGridViewRow[] choices)
+    {
+        var options = indices.Select(index => rows.Where(row => CanCover(row)
+            && Math.Abs(RuntimeSeconds(row) - entries[index].Item2) < 3
+            && (choices[index] == null || choices[index] == row)).ToList()).ToList();
+        if (options.Any(list => list.Count == 0)) return null;
+        var pool = options.SelectMany(list => list).Distinct().ToList();
+        if (pool.Count == indices.Count)
+        {
+            var assigned = new Dictionary<DataGridViewRow, int>();
+            for (int index = 0; index < options.Count; index++)
+                if (!AssignGroupClip(index, options, assigned, new HashSet<DataGridViewRow>())) return null;
+            return pool;
+        }
+        // MakeMKV's consecutive title numbers can distinguish neighboring groups with similar runtimes.
+        var byTitle = pool.Where(row => TitleNumber(row) >= 0).GroupBy(TitleNumber)
+            .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.First());
+        var runs = new List<List<DataGridViewRow>>();
+        foreach (int start in byTitle.Keys)
+        {
+            var run = new List<DataGridViewRow>();
+            for (int i = 0; i < options.Count; i++)
+            {
+                DataGridViewRow row;
+                if (!byTitle.TryGetValue(start + i, out row) || !options[i].Contains(row)) break;
+                run.Add(row);
+            }
+            if (run.Count == options.Count) runs.Add(run);
+        }
+        return runs.Count == 1 ? runs[0] : null;
+    }
+
+    private static bool AssignGroupClip(int index, List<List<DataGridViewRow>> options,
+        Dictionary<DataGridViewRow, int> assigned, HashSet<DataGridViewRow> visited)
+    {
+        foreach (var row in options[index])
+        {
+            if (!visited.Add(row)) continue;
+            int previous;
+            if (assigned.TryGetValue(row, out previous) && !AssignGroupClip(previous, options, assigned, visited)) continue;
+            assigned[row] = index;
+            return true;
+        }
+        return false;
+    }
+
+    private static string DisplayRuntime(double seconds)
+    {
+        return TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss\.f");
+    }
+
+    private DialogResult ReviewOneMatch(Form owner, string title, string details, string suggestedName,
+        double expected, List<DataGridViewRow> candidates, bool compilation, string applyLabel = null)
+    {
+        using (var dialog = new Form { Text = title, StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(760, 460), MinimumSize = new Size(650, 360), Font = Font, BackColor = Canvas, ForeColor = Ink, Icon = Icon })
+        {
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 5 };
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            for (int i = 0; i < 4; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var explanation = new TextBox { Text = details, ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical,
+                Dock = DockStyle.Fill, BackColor = Surface, ForeColor = Ink };
+            var picker = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = Surface, ForeColor = Ink };
+            foreach (var row in candidates)
+            {
+                double difference = RuntimeSeconds(row) - expected;
+                picker.Items.Add(row.Cells[0].Value + "   " + DisplayRuntime(RuntimeSeconds(row)) +
+                    "   (" + difference.ToString("+0.0;-0.0;0.0") + " s)");
+            }
+            picker.SelectedIndex = 0;
+            var name = new TextBox { Text = suggestedName, Dock = DockStyle.Fill, BackColor = Surface, ForeColor = Ink };
+            var category = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = Surface, ForeColor = Ink };
+            foreach (string item in ((DataGridViewComboBoxColumn)grid.Columns[2]).Items)
+                if (item != "Main feature" && item != "Skip") category.Items.Add(item);
+            category.SelectedItem = SuggestCategory(suggestedName);
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+            var apply = new Button { Text = applyLabel ?? (compilation ? "Use Play All and skip individual clips" : "Apply and continue"), AutoSize = true };
+            var next = new Button { Text = compilation ? "Keep individual clips" : "Leave unmatched", AutoSize = true, DialogResult = DialogResult.No };
+            var stop = new Button { Text = "Stop review", AutoSize = true, DialogResult = DialogResult.Cancel };
+            var preview = new Button { Text = "Preview in VLC", Enabled = vlc != null, AutoSize = true };
+            foreach (var button in new[] { apply, next, preview, stop })
+            {
+                StyleButton(button, button == apply);
+                buttons.Controls.Add(button);
+            }
+            preview.Click += delegate { PlayClip((Clip)candidates[picker.SelectedIndex].Tag, 0); };
+            apply.Click += delegate {
+                string cleaned = CleanExtraName(name.Text);
+                if (cleaned.Length == 0) { name.Focus(); return; }
+                var row = candidates[picker.SelectedIndex];
+                row.Cells[3].Value = cleaned;
+                row.Cells[2].Value = category.SelectedItem;
+                dialog.DialogResult = DialogResult.Yes;
+            };
+            var fields = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 2 };
+            fields.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            fields.Controls.Add(new Label { Text = "Extra name", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+            fields.Controls.Add(name, 1, 0);
+            fields.Controls.Add(new Label { Text = "Category", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
+            fields.Controls.Add(category, 1, 1);
+            layout.Controls.Add(explanation, 0, 0);
+            layout.Controls.Add(new Label { Text = "Candidate rip", AutoSize = true }, 0, 1);
+            layout.Controls.Add(picker, 0, 2);
+            layout.Controls.Add(fields, 0, 3);
+            layout.Controls.Add(buttons, 0, 4);
+            dialog.Controls.Add(layout);
+            dialog.CancelButton = stop;
+            return dialog.ShowDialog(owner);
+        }
+    }
+
+    private static string CleanExtraName(string name)
+    {
+        foreach (char invalid in Path.GetInvalidFileNameChars())
+            name = name.Replace(invalid.ToString(), invalid == ':' ? " -" : "");
+        return name.Trim().TrimEnd('.');
+    }
+
+    private bool ReviewMatches(Form owner, List<Tuple<int, int, string>> entries,
+        List<List<DataGridViewRow>> candidates, DataGridViewRow[] choices)
+    {
+        using (var dialog = new Form { Text = "Review runtime matches", StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(960, 475), MinimumSize = new Size(680, 350), Font = Font, BackColor = Canvas, ForeColor = Ink, Icon = Icon })
+        {
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(12) };
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            for (int i = 0; i < 3; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var listing = new ListBox { Dock = DockStyle.Fill, HorizontalScrollbar = true, BackColor = Surface, ForeColor = Ink };
+            var picker = new ComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = Surface, ForeColor = Ink, DisplayMember = "Key" };
+            var preview = new Button { Text = "Preview selected clip in VLC", AutoSize = true };
+            var apply = new Button { Text = "Apply names and continue", AutoSize = true };
+            var detail = new Label { AutoSize = true };
+            StyleButton(preview, false);
+            StyleButton(apply, true);
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+            buttons.Controls.Add(preview);
+            buttons.Controls.Add(apply);
+            layout.Controls.Add(new Label { Text = "DVDCompare listing and rip matches (within 2 seconds)", AutoSize = true }, 0, 0);
+            layout.Controls.Add(listing, 0, 1);
+            layout.Controls.Add(picker, 0, 2);
+            layout.Controls.Add(detail, 0, 3);
+            layout.Controls.Add(buttons, 0, 4);
+            dialog.Controls.Add(layout);
+            Func<DataGridViewRow, string> describe = row => row.Cells[0].Value + "  " +
+                ((Clip)row.Tag).Duration.ToString(@"hh\:mm\:ss\.f");
+            Action<int> refresh = index => {
+                var entry = entries[index];
+                string result = choices[index] != null ? describe(choices[index]) :
+                    candidates[index].Count == 0 ? "No match" : candidates[index].Count + " candidate(s) · review";
+                listing.Items[index] = "Disc " + entry.Item1 + "  " + TimeSpan.FromSeconds(entry.Item2).ToString(@"hh\:mm\:ss") +
+                    "  " + entry.Item3 + "  →  " + result;
+            };
+            for (int i = 0; i < entries.Count; i++) { listing.Items.Add(""); refresh(i); }
+            bool changing = false;
+            listing.SelectedIndexChanged += delegate {
+                if (changing || listing.SelectedIndex < 0) return;
+                changing = true;
+                int index = listing.SelectedIndex;
+                picker.Items.Clear();
+                picker.Items.Add(new KeyValuePair<string, DataGridViewRow>("Leave unmatched", null));
+                foreach (var row in candidates[index])
+                    picker.Items.Add(new KeyValuePair<string, DataGridViewRow>(describe(row), row));
+                picker.SelectedIndex = choices[index] == null ? 0 : candidates[index].IndexOf(choices[index]) + 1;
+                preview.Enabled = vlc != null && picker.SelectedIndex > 0;
+                detail.Text = candidates[index].Count == 0 ? "No rip on this disc is within two seconds." : "Choose a candidate to assign this name.";
+                changing = false;
+            };
+            picker.SelectedIndexChanged += delegate {
+                if (changing || picker.SelectedIndex < 0 || listing.SelectedIndex < 0) return;
+                int index = listing.SelectedIndex;
+                var row = ((KeyValuePair<string, DataGridViewRow>)picker.SelectedItem).Value;
+                preview.Enabled = vlc != null && row != null;
+                if (row != null && !CanNameMatch(row, entries[index].Item1))
+                {
+                    detail.Text = "This clip already has a name or category. Its existing assignment is preserved.";
+                    return;
+                }
+                if (row != null && Array.IndexOf(choices, row) >= 0 && choices[index] != row)
+                {
+                    detail.Text = "This clip is assigned to another entry. Clear that assignment first.";
+                    return;
+                }
+                choices[index] = row;
+                changing = true;
+                refresh(index);
+                listing.SelectedIndex = index;
+                changing = false;
+                detail.Text = row == null ? "This entry will stay unmatched." : "Selected " + describe(row);
+            };
+            preview.Click += delegate {
+                if (picker.SelectedIndex > 0)
+                    PlayClip((Clip)((KeyValuePair<string, DataGridViewRow>)picker.SelectedItem).Value.Tag, 0.25);
+            };
+            apply.Click += delegate { dialog.DialogResult = DialogResult.OK; };
+            listing.SelectedIndex = 0;
+            return dialog.ShowDialog(owner) == DialogResult.OK;
+        }
+    }
+
+    internal static List<Tuple<int, int, string>> ParseExtraTimes(string listing, int disc,
+        Dictionary<Tuple<int, string, int>, List<int>> groups, Dictionary<int, int> introductions)
+    {
+        string[] discNames = { "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN" };
+        var entries = new List<Tuple<int, int, string>>();
+        string group = "";
+        int groupStart = 0;
+        foreach (string raw in Regex.Split(System.Net.WebUtility.HtmlDecode(listing), @"\r\n|\n|\r"))
+        {
+            string line = raw.Trim().TrimEnd('\\', ' ').Trim('*').Trim();
+            var heading = Regex.Match(line, @"^DISC\s+([A-Z]+|\d+):?$", RegexOptions.IgnoreCase);
+            if (heading.Success)
+            {
+                string number = heading.Groups[1].Value;
+                if (!int.TryParse(number, out disc)) disc = Array.IndexOf(discNames, number.ToUpperInvariant()) + 1;
+                group = "";
+                continue;
+            }
+            bool nested = line.StartsWith("-") || line.StartsWith(@"\-");
+            line = line.TrimStart('\\', '-', '*', ' ');
+            if (!nested) group = "";
+            if (line.EndsWith(":")) { group = line.TrimEnd(':'); groupStart = entries.Count; continue; }
+            var time = Regex.Match(line, @"\((?:(\d{1,2}):)?(\d{1,3}):([0-5]\d)\)(?=\s*(?:\(|$))");
+            if (disc <= 0 || !time.Success) continue;
+            int hours;
+            int.TryParse(time.Groups[1].Value, out hours);
+            int seconds = hours * 3600 + int.Parse(time.Groups[2].Value) * 60 + int.Parse(time.Groups[3].Value);
+            string name = line.Substring(0, time.Index).Trim();
+            if (name.Length == 0) continue;
+            if (nested && group.Length > 0) name = group + " - " + name;
+            name = CleanExtraName(name);
+            if (name.Length == 0) continue;
+            if (nested && group.Length > 0)
+            {
+                var key = Tuple.Create(disc, group, groupStart);
+                if (!groups.ContainsKey(key)) groups.Add(key, new List<int>());
+                groups[key].Add(entries.Count);
+            }
+            var intro = Regex.Match(line.Substring(time.Index + time.Length),
+                @"\(\s*with\b[^()]*\bintro(?:duction)?\b[^()]*?\b(\d{1,3})[:.]([0-5]\d)\s*\)",
+                RegexOptions.IgnoreCase);
+            if (intro.Success)
+                introductions.Add(entries.Count, int.Parse(intro.Groups[1].Value) * 60 + int.Parse(intro.Groups[2].Value));
+            entries.Add(Tuple.Create(disc, seconds, name));
+        }
+        return entries;
+    }
+
+    private bool Confirm(List<Clip> clips, ref string root, out ExportPlan plan)
+    {
+        string destination = root;
+        ExportPlan reviewed = null;
+        using (var dialog = new Form { Text = "Review export", StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(780, 390), MinimumSize = new Size(540, 280), Font = Font,
+            BackColor = Canvas, ForeColor = Ink, Icon = Icon })
+        {
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 3 };
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var list = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false,
+                Dock = DockStyle.Fill, BackColor = Surface, ForeColor = Ink, BorderStyle = BorderStyle.FixedSingle };
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
+            var cancel = new Button { Text = "Back", DialogResult = DialogResult.Cancel, AutoSize = true };
+            var copy = new Button { Text = "Copy files", AutoSize = true };
+            var change = new Button { Text = "Change destination", AutoSize = true };
+            StyleButton(cancel, false);
+            StyleButton(copy, true);
+            StyleButton(change, false);
+            buttons.Controls.Add(copy);
+            buttons.Controls.Add(cancel);
+            buttons.Controls.Add(change);
+            dialog.CancelButton = cancel;
+            var heading = new Label { AutoSize = true, MaximumSize = new Size(720, 0) };
+            layout.Controls.Add(heading, 0, 0);
+            layout.Controls.Add(list, 0, 1);
+            layout.Controls.Add(buttons, 0, 2);
+            dialog.Controls.Add(layout);
+            Action refresh = delegate {
+                reviewed = null;
+                copy.Enabled = false;
+                heading.Text = Path.Combine(destination, movie.Text.Trim());
+                try
+                {
+                    var candidate = new ExportPlan(destination, movie.Text.Trim(), clips);
+                    long bytes;
+                    ulong? free;
+                    var issues = candidate.Check(destination, out bytes, out free);
+                    string space = free.HasValue ? FormatSize(free.Value) + " available" : "Available space could not be verified";
+                    string summary = candidate.Files.Count + " files · " + FormatSize((ulong)bytes) + " to copy · " + space;
+                    list.Text = summary + Environment.NewLine + Environment.NewLine +
+                        (issues.Count == 0 ? "" : string.Join(Environment.NewLine, issues) + Environment.NewLine + Environment.NewLine) +
+                        string.Join(Environment.NewLine, candidate.Files.Select(file =>
+                            new DirectoryInfo(Path.GetDirectoryName(file.Key)).Name + " / " + Path.GetFileName(file.Key) +
+                            "  →  " + file.Value));
+                    if (issues.Count == 0) reviewed = candidate;
+                    copy.Enabled = reviewed != null;
+                }
+                catch (Exception error) { list.Text = error.Message; }
+            };
+            change.Click += delegate {
+                using (var picker = new FolderBrowserDialog { Description = "Choose the folder that will contain the movie folder",
+                    SelectedPath = Directory.Exists(destination) ? destination : "" })
+                {
+                    if (picker.ShowDialog(dialog) != DialogResult.OK) return;
+                    destination = picker.SelectedPath;
+                    refresh();
+                }
+            };
+            copy.Click += delegate {
+                refresh();
+                if (reviewed != null) dialog.DialogResult = DialogResult.OK;
+            };
+            refresh();
+            bool confirmed = dialog.ShowDialog(this) == DialogResult.OK;
+            root = destination;
+            plan = reviewed;
+            return confirmed;
+        }
+    }
+
+    private static string FormatSize(ulong bytes)
+    {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return (bytes / 1024.0).ToString("0.0") + " KiB";
+        if (bytes < 1024 * 1024 * 1024) return (bytes / (1024.0 * 1024)).ToString("0.0") + " MiB";
+        return (bytes / (1024.0 * 1024 * 1024)).ToString("0.0") + " GiB";
+    }
+
+    private void SetBusy(bool value)
+    {
+        busy = value;
+        open.Enabled = !value;
+        resume.Enabled = !value;
+        addDisc.Enabled = !value && grid.Rows.Count > 0;
+        matchExtras.Enabled = !value && grid.Rows.Count > 0;
+        categorize.Enabled = !value && grid.Rows.Count > 0;
+        export.Enabled = !value && grid.Rows.Count > 0;
+        reset.Enabled = !value && grid.Rows.Count > 0;
+        grid.Enabled = !value;
+        movie.Enabled = !value;
+        playback.Enabled = !value;
+    }
+
+    private void ShowError(Exception error)
+    {
+        MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+}
