@@ -21,6 +21,7 @@ internal static class Program
         if (args.Length == 1 && args[0] == "--self-test")
         {
             ExportPlan.SelfTest();
+            Organizer.SelfTestDiscHeadings();
             return;
         }
         Application.EnableVisualStyles();
@@ -35,6 +36,8 @@ internal sealed class Clip
     public TimeSpan Duration;
     public string Name;
     public string Category = "extras";
+    public bool Skipped;
+    public int LoadOrder;
 }
 
 internal sealed class ExportPlan
@@ -86,7 +89,7 @@ internal sealed class ExportPlan
     public ExportPlan(string root, string movie, IEnumerable<Clip> clips)
     {
         ValidateName(movie);
-        var selected = clips.Where(clip => clip.Category != "Skip").ToList();
+        var selected = clips.Where(clip => !clip.Skipped).ToList();
         if (selected.Count == 0) throw new InvalidOperationException("Select at least one clip to export.");
         bool multipleVersions = selected.Count(clip => clip.Category == "Main feature") > 1;
         var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -177,7 +180,7 @@ internal sealed class ExportPlan
                 new Clip { Path = source, Name = "Movie clip", Category = "Main feature" },
                 new Clip { Path = featurette, Name = "Making of", Category = "featurettes" },
                 new Clip { Path = interview, Name = "Cast interview", Category = "interviews" },
-                new Clip { Path = source, Name = "Studio logo", Category = "Skip" }
+                new Clip { Path = source, Name = "Studio logo", Category = "Main feature", Skipped = true }
             };
             var plan = new ExportPlan(root, "Example (2001)", clips);
             long bytes;
@@ -227,6 +230,14 @@ internal sealed class Organizer : Form
     private static readonly Color Ink = Color.FromArgb(243, 240, 233);
     private static readonly Color Gold = Color.FromArgb(218, 169, 48);
     private static readonly Color Selected = Color.FromArgb(82, 61, 23);
+    private static readonly Color SkippedInk = Color.FromArgb(150, 150, 150);
+    private const int SkipColumn = 4;
+    private static readonly Dictionary<Keys, string> CategoryShortcuts = new Dictionary<Keys, string> {
+        { Keys.F, "featurettes" }, { Keys.M, "Main feature" }, { Keys.E, "extras" },
+        { Keys.B, "behind the scenes" }, { Keys.D, "deleted scenes" }, { Keys.O, "other" },
+        { Keys.I, "interviews" }, { Keys.N, "scenes" }, { Keys.A, "samples" }, { Keys.H, "shorts" },
+        { Keys.C, "clips" }, { Keys.T, "trailers" }
+    };
     private readonly TextBox movie = new TextBox { Dock = DockStyle.Fill };
     private readonly DataGridView grid = new DataGridView {
         Dock = DockStyle.Fill, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
@@ -296,11 +307,12 @@ internal sealed class Organizer : Form
         StyleButton(reset, false);
         reset.ForeColor = Color.FromArgb(181, 179, 174);
         header.Controls.Add(reset, 2, 0);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, RowCount = 6 };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, RowCount = 7 };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
@@ -338,15 +350,24 @@ internal sealed class Organizer : Form
         };
         grid.AlternatingRowsDefaultCellStyle.BackColor = Surface;
 
-        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Disc / Source file", ReadOnly = true, FillWeight = 38, SortMode = DataGridViewColumnSortMode.NotSortable });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Runtime", ReadOnly = true, FillWeight = 13, SortMode = DataGridViewColumnSortMode.NotSortable });
-        var category = new DataGridViewComboBoxColumn { HeaderText = "Category", FillWeight = 22, FlatStyle = FlatStyle.Flat };
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Disc / Source file", ReadOnly = true, FillWeight = 38 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Runtime", ReadOnly = true, FillWeight = 13 });
+        var category = new DataGridViewComboBoxColumn { HeaderText = "Category", FillWeight = 22, FlatStyle = FlatStyle.Flat,
+            SortMode = DataGridViewColumnSortMode.Automatic };
         category.Items.AddRange("Main feature", "extras", "behind the scenes", "deleted scenes", "interviews",
-            "scenes", "samples", "shorts", "featurettes", "clips", "other", "trailers", "Skip");
+            "scenes", "samples", "shorts", "featurettes", "clips", "other", "trailers");
         grid.Columns.Add(category);
         grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Extra name / version label",
             ToolTipText = "For multiple main features, enter a unique version label for each cut.",
-            FillWeight = 27, SortMode = DataGridViewColumnSortMode.NotSortable });
+            FillWeight = 27 });
+        grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Skip", Width = 56,
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.None, SortMode = DataGridViewColumnSortMode.Automatic });
+
+        var shortcuts = CategoryShortcuts.Select(item => item.Key + " " + item.Value).ToArray();
+        var shortcutGuide = new Label { AutoSize = true, Dock = DockStyle.Fill, Padding = new Padding(5),
+            BackColor = Surface, BorderStyle = BorderStyle.FixedSingle,
+            Text = "Clip list shortcuts   ·   Space plays from start   ·   S toggles Skip\n" +
+                string.Join("   ·   ", shortcuts.Take(6)) + "\n" + string.Join("   ·   ", shortcuts.Skip(6)) };
 
         playback.Controls.Add(new Label { Text = "Play selected clip", AutoSize = true, Padding = new Padding(0, 7, 5, 0) });
         AddPlaybackButton("Start", 0);
@@ -358,7 +379,8 @@ internal sealed class Organizer : Form
         layout.Controls.Add(title, 0, 2);
         layout.Controls.Add(grid, 0, 3);
         layout.Controls.Add(playback, 0, 4);
-        layout.Controls.Add(status, 0, 5);
+        layout.Controls.Add(shortcutGuide, 0, 5);
+        layout.Controls.Add(status, 0, 6);
         Controls.Add(layout);
 
         open.Click += delegate { OpenFolder(false); };
@@ -368,10 +390,17 @@ internal sealed class Organizer : Form
         matchExtras.Click += delegate { MatchExtras(); };
         categorize.Click += delegate { CategorizeExtras(); };
         export.Click += async delegate { await Export(); };
+        grid.SortCompare += delegate(object sender, DataGridViewSortCompareEventArgs args) {
+            if (args.Column.Index != 1) return;
+            var first = (Clip)grid.Rows[args.RowIndex1].Tag;
+            var second = (Clip)grid.Rows[args.RowIndex2].Tag;
+            args.SortResult = first.Duration.CompareTo(second.Duration);
+            args.Handled = true;
+        };
         grid.CellMouseClick += delegate(object sender, DataGridViewCellMouseEventArgs args) {
             if (args.Button != MouseButtons.Left || args.RowIndex < 0) return;
             var cell = grid.Rows[args.RowIndex].Cells[args.ColumnIndex];
-            if (cell != grid.CurrentCell || cell.ReadOnly) return;
+            if (cell != grid.CurrentCell || cell.ReadOnly || args.ColumnIndex == SkipColumn) return;
             if (!grid.IsCurrentCellInEditMode && !grid.BeginEdit(true)) return;
             var editor = grid.EditingControl as TextBox;
             if (editor != null) editor.SelectAll();
@@ -383,14 +412,22 @@ internal sealed class Organizer : Form
         };
         grid.SelectionChanged += delegate { UpdatePlayback(); };
         grid.CurrentCellDirtyStateChanged += delegate {
-            if (grid.IsCurrentCellDirty && grid.CurrentCell is DataGridViewComboBoxCell)
+            if (grid.IsCurrentCellDirty && (grid.CurrentCell is DataGridViewComboBoxCell || grid.CurrentCell is DataGridViewCheckBoxCell))
                 grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+        };
+        grid.CellFormatting += delegate(object sender, DataGridViewCellFormattingEventArgs args) {
+            if (args.RowIndex < 0 || !IsSkipped(grid.Rows[args.RowIndex])) return;
+            args.CellStyle.ForeColor = SkippedInk;
+            args.CellStyle.SelectionForeColor = SkippedInk;
         };
         status.Text = "Open a folder containing the MKV files from one DVD.";
         try { RestoreDraft(); }
         catch (Exception error) { status.Text = "Could not restore draft. " + error.Message; }
         movie.TextChanged += delegate { ScheduleDraftSave(); };
-        grid.CellValueChanged += delegate { ScheduleDraftSave(); };
+        grid.CellValueChanged += delegate(object sender, DataGridViewCellEventArgs args) {
+            if (args.RowIndex >= 0 && args.ColumnIndex == SkipColumn) grid.InvalidateRow(args.RowIndex);
+            ScheduleDraftSave();
+        };
         draftTimer.Tick += delegate {
             draftTimer.Stop();
             try { SaveDraft(); }
@@ -399,6 +436,30 @@ internal sealed class Organizer : Form
         FormClosing += CloseWithDraft;
         Disposed += delegate { draftTimer.Dispose(); };
         UpdatePlayback();
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (grid.Focused && grid.CurrentRow != null && (!grid.IsCurrentCellInEditMode || grid.CurrentCell is DataGridViewCheckBoxCell))
+        {
+            if (keyData == Keys.Space)
+            {
+                Play(0);
+                return true;
+            }
+            if (keyData == Keys.S)
+            {
+                grid.CurrentRow.Cells[SkipColumn].Value = !IsSkipped(grid.CurrentRow);
+                return true;
+            }
+            string category;
+            if (CategoryShortcuts.TryGetValue(keyData, out category))
+            {
+                grid.CurrentRow.Cells[2].Value = category;
+                return true;
+            }
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
     }
 
     private void ScheduleDraftSave()
@@ -436,13 +497,14 @@ internal sealed class Organizer : Form
         if (grid.Rows.Count == 0) return;
         var draft = new XElement("draft", new XAttribute("movie", movie.Text), new XAttribute("id", draftId),
             new XAttribute("lastFolder", sourceFolder ?? ""),
-            grid.Rows.Cast<DataGridViewRow>().Select(row => {
+            grid.Rows.Cast<DataGridViewRow>().OrderBy(row => ((Clip)row.Tag).LoadOrder).Select(row => {
                 var clip = (Clip)row.Tag;
                 return new XElement("clip",
                     new XAttribute("path", clip.Path),
                     new XAttribute("source", Convert.ToString(row.Cells[0].Value)),
                     new XAttribute("ticks", clip.Duration.Ticks),
                     new XAttribute("category", Convert.ToString(row.Cells[2].Value)),
+                    new XAttribute("skipped", IsSkipped(row)),
                     new XAttribute("name", Convert.ToString(row.Cells[3].Value)));
             }));
         WriteDraft(draftPath, draft);
@@ -526,6 +588,8 @@ internal sealed class Organizer : Form
         var clips = draft.Elements("clip").Select(entry => {
             string path = (string)entry.Attribute("path");
             string category = (string)entry.Attribute("category");
+            bool legacySkip = category == "Skip";
+            if (legacySkip) category = "extras";
             if (string.IsNullOrEmpty(Path.GetDirectoryName(path)) || !Path.IsPathRooted(path) ||
                 category == null || !categories.Contains(category))
                 throw new InvalidDataException("The saved draft contains an invalid clip.");
@@ -533,6 +597,7 @@ internal sealed class Organizer : Form
                 Path = path,
                 Duration = TimeSpan.FromTicks((long)entry.Attribute("ticks")),
                 Category = category,
+                Skipped = legacySkip || ((bool?)entry.Attribute("skipped") ?? false),
                 Name = (string)entry.Attribute("name") ?? ""
             });
         }).ToList();
@@ -574,8 +639,9 @@ internal sealed class Organizer : Form
 
     private void AddClipRow(string source, Clip clip)
     {
+        clip.LoadOrder = grid.Rows.Count;
         int row = grid.Rows.Add(source, clip.Duration > TimeSpan.Zero
-            ? clip.Duration.ToString(@"hh\:mm\:ss") : "Unknown", clip.Category, clip.Name);
+            ? clip.Duration.ToString(@"hh\:mm\:ss") : "Unknown", clip.Category, clip.Name, clip.Skipped);
         grid.Rows[row].Tag = clip;
     }
 
@@ -720,8 +786,8 @@ internal sealed class Organizer : Form
     private async Task Export()
     {
         if (!grid.EndEdit() || grid.Rows.Count == 0) return;
-        var firstClip = (Clip)grid.Rows[0].Tag;
-        string defaultName = new DirectoryInfo(Path.GetDirectoryName(firstClip.Path)).Name;
+        var clips = grid.Rows.Cast<DataGridViewRow>().Select(row => (Clip)row.Tag).OrderBy(clip => clip.LoadOrder).ToList();
+        string defaultName = new DirectoryInfo(Path.GetDirectoryName(clips[0].Path)).Name;
         if (string.Equals(movie.Text.Trim(), defaultName, StringComparison.OrdinalIgnoreCase) &&
             MessageBox.Show(this, "The movie folder still uses the first rip folder's name:\n\n" +
                 movie.Text.Trim() + "\n\nAre you sure you want to continue with this name?",
@@ -736,13 +802,13 @@ internal sealed class Organizer : Form
         {
             var clip = (Clip)row.Tag;
             clip.Category = (string)row.Cells[2].Value;
+            clip.Skipped = IsSkipped(row);
             clip.Name = Convert.ToString(row.Cells[3].Value);
         }
         try
         {
             string root = File.Exists(ExportPreference) ? File.ReadAllText(ExportPreference).Trim() : DefaultRipFolder;
             if (string.IsNullOrWhiteSpace(root)) root = DefaultRipFolder;
-            var clips = grid.Rows.Cast<DataGridViewRow>().Select(row => (Clip)row.Tag).ToList();
             ExportPlan plan;
             if (!Confirm(clips, ref root, out plan)) return;
             Directory.CreateDirectory(Path.GetDirectoryName(ExportPreference));
@@ -790,7 +856,7 @@ internal sealed class Organizer : Form
                 var entries = ParseExtraTimes(input.Text, discFolders.Count == 1 ? 1 : 0, groups, introductions);
                 var candidates = entries.Select(entry => grid.Rows.Cast<DataGridViewRow>().Where(row => {
                     var clip = (Clip)row.Tag;
-                    return Convert.ToString(row.Cells[0].Value).StartsWith("Disc " + entry.Item1 + " / ", StringComparison.Ordinal)
+                    return !IsSkipped(row) && Convert.ToString(row.Cells[0].Value).StartsWith("Disc " + entry.Item1 + " / ", StringComparison.Ordinal)
                         && clip.Duration > TimeSpan.Zero && Math.Abs(clip.Duration.TotalSeconds - entry.Item2) <= 2;
                 }).ToList()).ToList();
                 if (entries.Count == 0)
@@ -828,7 +894,7 @@ internal sealed class Organizer : Form
         string original = Path.GetFileNameWithoutExtension(((Clip)row.Tag).Path);
         string current = (string)row.Cells[3].Value ?? "";
         string generated = "Disc " + disc + " - " + original;
-        return (string)row.Cells[2].Value == "extras" &&
+        return !IsSkipped(row) && (string)row.Cells[2].Value == "extras" &&
             (current == original || Regex.IsMatch(current, "^" + Regex.Escape(generated) + @"(?: \(\d+\))?$"));
     }
 
@@ -838,7 +904,7 @@ internal sealed class Organizer : Form
         int changed = 0;
         foreach (DataGridViewRow row in grid.Rows)
         {
-            if ((string)row.Cells[2].Value != "extras") continue;
+            if (IsSkipped(row) || (string)row.Cells[2].Value != "extras") continue;
             string category = SuggestCategory(Convert.ToString(row.Cells[3].Value));
             if (category == "extras") continue;
             row.Cells[2].Value = category;
@@ -901,7 +967,7 @@ internal sealed class Organizer : Form
                 entry.Item3 + " (with introduction)", combined, candidates, true, covered.Count > 0 ? "Use combined file and skip listed clips" : "Use combined file");
             if (decision == DialogResult.Cancel) return;
             if (decision != DialogResult.Yes) continue;
-            foreach (var row in covered) row.Cells[2].Value = "Skip";
+            foreach (var row in covered) row.Cells[SkipColumn].Value = true;
             handled.Add(note.Key);
         }
         foreach (var group in groups.Where(item => item.Value.Count > 1).OrderBy(item => item.Key.Item3))
@@ -926,7 +992,7 @@ internal sealed class Organizer : Form
             var decision = ReviewOneMatch(owner, "Possible Play All compilation", details, name, combined, candidates, true);
             if (decision == DialogResult.Cancel) return;
             if (decision != DialogResult.Yes) continue;
-            foreach (var row in members) row.Cells[2].Value = "Skip";
+            foreach (var row in members) row.Cells[SkipColumn].Value = true;
             foreach (int index in group.Value) handled.Add(index);
         }
 
@@ -963,7 +1029,12 @@ internal sealed class Organizer : Form
 
     private static bool CanCover(DataGridViewRow row)
     {
-        return (string)row.Cells[2].Value != "Main feature" && (string)row.Cells[2].Value != "Skip";
+        return (string)row.Cells[2].Value != "Main feature" && !IsSkipped(row);
+    }
+
+    private static bool IsSkipped(DataGridViewRow row)
+    {
+        return row.Cells[SkipColumn].Value is bool && (bool)row.Cells[SkipColumn].Value;
     }
 
     private static int TitleNumber(DataGridViewRow row)
@@ -1049,7 +1120,7 @@ internal sealed class Organizer : Form
             var category = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = Surface, ForeColor = Ink };
             foreach (string item in ((DataGridViewComboBoxColumn)grid.Columns[2]).Items)
-                if (item != "Main feature" && item != "Skip") category.Items.Add(item);
+                if (item != "Main feature") category.Items.Add(item);
             category.SelectedItem = SuggestCategory(suggestedName);
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
             var apply = new Button { Text = applyLabel ?? (compilation ? "Use Play All and skip individual clips" : "Apply and continue"), AutoSize = true };
@@ -1178,6 +1249,34 @@ internal sealed class Organizer : Form
         }
     }
 
+    internal static void SelfTestDiscHeadings()
+    {
+        const string listing = @"DISC ONE
+* The Film - Extended Version part 1 (101:18)
+DISC TWO:
+* The Film - Extended Version part 2 (117:29)
+**DISC THREE - ""The Appendices Part One - From Book to Vision""** \
+Introduction (by Peter Jackson) (1:17)
+New Zealand as Middle-Earth:
+\- Weathertop (1:21)
+DISC FOUR - ""The Appendices Part Two - From Vision to Reality""
+Introduction (by Elijah Wood) (0:28)
+Disc 5: Bonus Features
+Trailer (2:00)";
+        var entries = ParseExtraTimes(listing, 0, new Dictionary<Tuple<int, string, int>, List<int>>(),
+            new Dictionary<int, int>());
+        var expected = new[] {
+            Tuple.Create(1, 6078, "The Film - Extended Version part 1"),
+            Tuple.Create(2, 7049, "The Film - Extended Version part 2"),
+            Tuple.Create(3, 77, "Introduction (by Peter Jackson)"),
+            Tuple.Create(3, 81, "New Zealand as Middle-Earth - Weathertop"),
+            Tuple.Create(4, 28, "Introduction (by Elijah Wood)"),
+            Tuple.Create(5, 120, "Trailer")
+        };
+        if (!entries.SequenceEqual(expected))
+            throw new Exception("Timed extras were not parsed under the expected disc headings.");
+    }
+
     internal static List<Tuple<int, int, string>> ParseExtraTimes(string listing, int disc,
         Dictionary<Tuple<int, string, int>, List<int>> groups, Dictionary<int, int> introductions)
     {
@@ -1188,7 +1287,7 @@ internal sealed class Organizer : Form
         foreach (string raw in Regex.Split(System.Net.WebUtility.HtmlDecode(listing), @"\r\n|\n|\r"))
         {
             string line = raw.Trim().TrimEnd('\\', ' ').Trim('*').Trim();
-            var heading = Regex.Match(line, @"^DISC\s+([A-Z]+|\d+):?$", RegexOptions.IgnoreCase);
+            var heading = Regex.Match(line, @"^DISC\s+([A-Z]+|\d+)\s*(?:[-\u2013\u2014:].*)?$", RegexOptions.IgnoreCase);
             if (heading.Success)
             {
                 string number = heading.Groups[1].Value;
