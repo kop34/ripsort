@@ -25,6 +25,31 @@ Cast Interview (12:20)
 
 Rip Sort matches by disc and runtime. Review near matches and possible compilations before applying them. Runtime matching and percentage previews depend on Windows being able to read the MKV durations. You can always name and categorize files manually.
 
+## Example flow
+
+A full pass through Rip Sort, using the MKVs from a single-disc rip and that disc's extras listing:
+
+1. **MKVs from MakeMKV.** Unnamed title files, ready to import.
+   ![MKV files from MakeMKV, named by title number](docs/screenshots/01-source-rip-folder.png)
+2. **Open rip folder.** Rip Sort loads every clip and reads its runtime.
+   ![Clips loaded into Rip Sort, sorted by runtime](docs/screenshots/02-clips-loaded.png)
+3. **Find the disc's extras listing**, for example on DVDCompare.
+   ![An extras listing on DVDCompare.net](docs/screenshots/03-dvdcompare-listing.png)
+4. **Match pasted extras.** Paste the listing in.
+   ![The Match pasted extras dialog with a pasted listing](docs/screenshots/04-match-pasted-extras.png)
+5. **Review runtime matches** found within two seconds of the listed time.
+   ![Reviewing runtime matches against the pasted listing](docs/screenshots/05-review-runtime-matches.png)
+6. **Confirm compilations.** Rip Sort flags a "Play All" clip that covers several listed extras and lets you choose the compilation or the individual clips.
+   ![Choosing between a Play All compilation and its individual clips](docs/screenshots/06-play-all-compilation.png)
+7. **Resolve anything left over** manually, with a candidate still offered where one exists.
+   ![Reviewing a remaining unmatched clip](docs/screenshots/07-review-remaining-matches.png)
+8. **Check the result.** Every clip is named and categorized, and the duplicates picked up by the compilation are marked Skip.
+   ![All clips named, categorized, and ready to export](docs/screenshots/08-ready-to-export.png)
+9. **Review and export.** See the exact file plan, sizes, and free space before anything is copied.
+   ![The export review dialog listing every file and its destination](docs/screenshots/09-review-export.png)
+10. **Done.** A Jellyfin-ready movie folder, with extras sorted into their own subfolders.
+    ![The exported movie folder with its extras subfolders](docs/screenshots/10-exported-folder.png)
+
 ## Build from source
 
 On Windows, open PowerShell in this folder and run:
