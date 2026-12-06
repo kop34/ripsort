@@ -1,0 +1,48 @@
+# Which listed extra each file is. The right side is a fragment of the listed name (case-insensitive).
+# "main" = the main feature, "-" = not in the listing (must stay unmatched).
+# The Danish release lists no runtimes; the UK release (same disc content) does.
+release	R2 United Kingdom
+B1_t00.mkv	main
+C1_t43.mkv	-
+E13_t17.mkv	-
+D1_t01.mkv	Day 1 of 63
+D2_t02.mkv	Day 7 of 63
+D3_t03.mkv	Day 14 of 63
+D4_t04.mkv	Day 20 of 63
+D5_t05.mkv	Day 23 of 63
+D6_t06.mkv	Day 28 of 63
+D7_t07.mkv	Day 33 of 63
+D8_t08.mkv	Day 36 of 63
+D9_t09.mkv	Day 42 of 63
+D10_t10.mkv	Day 48 of 63
+D11_t11.mkv	Day 56 of 63
+D12_t12.mkv	Day 63 of 63
+E9_t13.mkv	Theatrical Teaser
+E10_t14.mkv	Theatrical trailer
+E2_t15.mkv	Lost Paradise
+E3_t16.mkv	Addiction
+F1_t18.mkv	Alternate Beginning
+A22_t19.mkv	More in Mexico
+A23_t20.mkv	Diego and George Talk Cocaine
+A24_t21.mkv	Pablo and George
+A25_t22.mkv	Discussing Diego's Betrayal
+A26_t23.mkv	Asking for Permission
+A27_t24.mkv	Two Quick Mirtha Scenes
+A28_t25.mkv	Everything Gone
+A29_t26.mkv	One Last Buy
+A30_t27.mkv	Taking Diego Down
+E8_t28.mkv	Push and Pull
+G1_t29.mkv	Notions on Blow
+G2_t30.mkv	The Screenplay
+G3_t31.mkv	The Rough Cut
+G4_t32.mkv	Johnny Depp
+G5_t33.mkv	A Sad Ending
+G6_t34.mkv	The Las Day of Summer
+G7_t35.mkv	The 60's
+G8_t36.mkv	The First Meeting
+H1_t37.mkv	Kevin Dulli & Tuna
+H2_t38.mkv	Derek & Barbara
+H3_t39.mkv	Fred & Ermine
+H4_t40.mkv	Pablo & Diego
+H5_t41.mkv	Augusto & Mirtha
+H6_t42.mkv	Kristina Jung

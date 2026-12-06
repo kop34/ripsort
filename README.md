@@ -23,6 +23,8 @@ DISC TWO
 Cast Interview (12:20)
 ```
 
+You can also paste a whole DVDCompare page (Ctrl+A, Ctrl+C). Rip Sort splits it into releases and preselects the one whose runtimes best fit your clips. Releases often share disc content, so a listing from another country can name your disc's extras when your own edition lists no runtimes.
+
 Rip Sort matches by disc and runtime. Review near matches and possible compilations before applying them. Runtime matching and percentage previews depend on Windows being able to read the MKV durations. You can always name and categorize files manually.
 
 ## Example flow
@@ -59,6 +61,14 @@ On Windows, open PowerShell in this folder and run:
 ```
 
 The script uses the Windows .NET Framework C# compiler and writes `bin\RipSort.exe`. The self-test exercises the export layout, multiple versions, and conflict detection using temporary sample files.
+
+To score the matcher against real rips, run:
+
+```powershell
+.\build.ps1 -Eval
+```
+
+Each folder in `tests\cases` holds a pasted listing (`listing.txt`), the rip's file names and runtimes (`clips.txt`), and the right answer (`expected.txt`). The report lists every file the automatic pass gets wrong. It measures, so a low score does not fail the build.
 
 ## Reporting an issue
 

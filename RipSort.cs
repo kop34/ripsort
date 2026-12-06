@@ -24,6 +24,11 @@ internal static class Program
             Organizer.SelfTestDiscHeadings();
             return;
         }
+        if (args.Length == 2 && args[0] == "--eval")
+        {
+            Environment.ExitCode = CaseEval.Run(args[1]);
+            return;
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new Organizer());
@@ -837,41 +842,73 @@ internal sealed class Organizer : Form
         using (var dialog = new Form { Text = "Match pasted extras", StartPosition = FormStartPosition.CenterParent,
             ClientSize = new Size(760, 490), Font = Font, BackColor = Canvas, ForeColor = Ink, Icon = Icon })
         {
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 3 };
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 4 };
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var input = new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical,
                 BackColor = Surface, ForeColor = Ink };
-            var description = new Label { Text = "Paste the Extras listing. Add disc folders in the same order as the listing.", AutoSize = true };
+            var description = new Label { AutoSize = true, Text = "Paste the Extras listing, or a whole DVDCompare page (Ctrl+A, Ctrl+C). " +
+                "Add disc folders in the same order as the listing." };
+            var releaseRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Visible = false, WrapContents = false };
+            var releaseLabel = new Label { Text = "Release to match:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) };
+            var release = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 620 };
+            releaseRow.Controls.Add(releaseLabel);
+            releaseRow.Controls.Add(release);
             var action = new Button { Text = "Find matches", AutoSize = true };
             StyleButton(action, true);
             layout.Controls.Add(description, 0, 0);
             layout.Controls.Add(input, 0, 1);
-            layout.Controls.Add(action, 0, 2);
+            layout.Controls.Add(releaseRow, 0, 2);
+            layout.Controls.Add(action, 0, 3);
             dialog.Controls.Add(layout);
+
+            int defaultDisc = discFolders.Count == 1 ? 1 : 0;
+            var eligible = grid.Rows.Cast<DataGridViewRow>().Where(row => !IsSkipped(row) && RuntimeSeconds(row) > 0).ToList();
+            var clipDiscs = eligible.Select(row => {
+                var disc = Regex.Match(Convert.ToString(row.Cells[0].Value), @"^Disc (\d+) / ");
+                return disc.Success ? int.Parse(disc.Groups[1].Value) : 0;
+            }).ToList();
+            var clipSeconds = eligible.Select(RuntimeSeconds).ToList();
+            var releases = new List<Tuple<string, string>>();
+            input.TextChanged += delegate {
+                releases = SplitReleases(input.Text);
+                release.Items.Clear();
+                releaseRow.Visible = releases.Count > 0;
+                if (releases.Count == 0) return;
+                // Releases often share disc content, so the best runtime fit may be another country's listing.
+                var scores = releases.Select(item => {
+                    var timed = ParseExtraTimes(item.Item2, defaultDisc, new Dictionary<Tuple<int, string, int>, List<int>>(),
+                        new Dictionary<int, int>());
+                    int fit = timed.Count(entry => Enumerable.Range(0, clipSeconds.Count).Any(clip =>
+                        clipDiscs[clip] == entry.Item1 && Math.Abs(clipSeconds[clip] - entry.Item2) <= 2));
+                    release.Items.Add(item.Item1 + (timed.Count == 0 ? "  ·  no runtimes"
+                        : string.Format("  ·  {0} timed, {1} fit your clips", timed.Count, fit)));
+                    return ScoreRelease(timed, clipDiscs, clipSeconds);
+                }).ToList();
+                release.SelectedIndex = scores.IndexOf(scores.Max());
+            };
             action.Click += delegate {
                 var groups = new Dictionary<Tuple<int, string, int>, List<int>>();
                 var introductions = new Dictionary<int, int>();
-                var entries = ParseExtraTimes(input.Text, discFolders.Count == 1 ? 1 : 0, groups, introductions);
-                var candidates = entries.Select(entry => grid.Rows.Cast<DataGridViewRow>().Where(row => {
-                    var clip = (Clip)row.Tag;
-                    return !IsSkipped(row) && Convert.ToString(row.Cells[0].Value).StartsWith("Disc " + entry.Item1 + " / ", StringComparison.Ordinal)
-                        && clip.Duration > TimeSpan.Zero && Math.Abs(clip.Duration.TotalSeconds - entry.Item2) <= 2;
-                }).ToList()).ToList();
+                string listing = releases.Count > 0 && release.SelectedIndex >= 0 ? releases[release.SelectedIndex].Item2 : input.Text;
+                var entries = ParseExtraTimes(listing, defaultDisc, groups, introductions);
                 if (entries.Count == 0)
                 {
-                    description.Text = "No timed entries found. Include disc headings for a multi-disc listing.";
+                    description.Text = releases.Count > 0
+                        ? "This release lists no runtimes. Choose a release with runtimes and the same extras."
+                        : "No timed entries found. Include disc headings for a multi-disc listing.";
                     return;
                 }
+                List<List<int>> candidateIndexes;
+                int[] picked = MatchByRuntime(entries, groups.OrderBy(group => group.Key.Item3).Select(group => group.Value).ToList(),
+                    clipDiscs, clipSeconds, eligible.Select(TitleNumber).ToList(), out candidateIndexes);
+                var candidates = candidateIndexes.Select(list => list.Select(index => eligible[index]).ToList()).ToList();
                 var choices = new DataGridViewRow[entries.Count];
                 for (int i = 0; i < entries.Count; i++)
-                {
-                    if (candidates[i].Count != 1) continue;
-                    var row = candidates[i][0];
-                    if (candidates.Count(list => list.Contains(row)) == 1 && CanNameMatch(row, entries[i].Item1))
-                        choices[i] = row;
-                }
+                    if (picked[i] >= 0 && CanNameMatch(eligible[picked[i]], entries[i].Item1))
+                        choices[i] = eligible[picked[i]];
                 if (ReviewMatches(dialog, entries, candidates, choices))
                 {
                     for (int i = 0; i < choices.Length; i++)
@@ -1275,6 +1312,168 @@ Trailer (2:00)";
         };
         if (!entries.SequenceEqual(expected))
             throw new Exception("Timed extras were not parsed under the expected disc headings.");
+        SelfTestReleases();
+    }
+
+    private static void SelfTestReleases()
+    {
+        // A whole page as copied from a browser: jump links, then releases, then a cuts summary.
+        const string page = @"    [R2 Denmark - Swedish Film](https://example.invalid/#1)
+    [R2 United Kingdom - Entertainment In Video](https://example.invalid/#2)
+
+
+    R2 Denmark - Swedish Film
+    Commentaries:
+    Audio commentary with the director - and a guest
+    Extras:
+    Deleted scenes
+    Theatrical trailer
+    Subtitles:
+    Danish
+
+
+    R2 United Kingdom - Entertainment In Video
+    Extras:
+    Deleted Scenes (Play All - 4:03):
+    - 1. - Alternate Beginning (2:32)
+    - 10. Taking Diego Down (1:31)
+    Theatrical trailer (2:10)
+    Cast and Crew:
+    - Johnny Depp - George Jung (4 text pages)
+    Aspect Ratio:
+    2.35:1
+
+    CUTS:
+        R2 United Kingdom- Entertainment In Video - No cuts (118:20 PAL)";
+        var releases = SplitReleases(page);
+        if (releases.Count != 2 || releases[0].Item1 != "R2 Denmark - Swedish Film" ||
+            releases[1].Item1 != "R2 United Kingdom - Entertainment In Video")
+            throw new Exception("Releases were not split from a pasted page.");
+        var groups = new Dictionary<Tuple<int, string, int>, List<int>>();
+        var uk = ParseExtraTimes(releases[1].Item2, 1, groups, new Dictionary<int, int>());
+        var expected = new[] {
+            Tuple.Create(1, 152, "Deleted Scenes - Alternate Beginning"),
+            Tuple.Create(1, 91, "Deleted Scenes - Taking Diego Down"),
+            Tuple.Create(1, 130, "Theatrical trailer")
+        };
+        if (!uk.SequenceEqual(expected) || groups.Count != 1)
+            throw new Exception("Play All headings or chapter numbers were not cleaned from extra names.");
+        if (ParseExtraTimes(releases[0].Item2, 1, groups, new Dictionary<int, int>()).Count != 0)
+            throw new Exception("A release without runtimes produced timed entries.");
+
+        // Each group member has two clips of its runtime; only titles 1 and 2 are consecutive.
+        List<List<int>> candidates;
+        var picked = MatchByRuntime(uk, groups.Values.ToList(), new[] { 1, 1, 1, 1, 1 },
+            new double[] { 152, 152, 91, 91, 130 }, new[] { 1, 9, 2, 5, 20 }, out candidates);
+        if (!picked.SequenceEqual(new[] { 0, 2, 4 }))
+            throw new Exception("Title-number runs did not resolve clips with the same runtime.");
+    }
+
+    private static readonly Regex SpecLabel = new Regex(
+        @"^(?:(?:Subtitles|Aspect Ratio|Picture Format|TV System|Soundtrack\(s\)|Audio|Video|Case type|Notes|Packaging|" +
+        @"Disc Size|Running time|Region coding|Chapters):|Have you spotted a mistake\b|Return to top of page\b)",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Splits a whole DVDCompare page, as copied with Ctrl+A, into its releases: heading and Extras text.
+    /// Returns an empty list when the text has no "Extras:" sections, so a bare extras listing is used as is.
+    /// </summary>
+    internal static List<Tuple<string, string>> SplitReleases(string page)
+    {
+        var lines = Regex.Split(System.Net.WebUtility.HtmlDecode(page ?? ""), @"\r\n|\n|\r")
+            .Select(raw => Regex.Replace(raw, @"\[([^\]]*)\]\([^)]*\)", "$1").Trim()).ToList();
+        var releases = new List<Tuple<string, string>>();
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (!lines[i].Equals("Extras:", StringComparison.OrdinalIgnoreCase)) continue;
+            // The heading is the nearest line above that follows a blank line and reads "Region Country - Company".
+            string heading = "Release " + (releases.Count + 1);
+            for (int up = i - 1; up > 0 && i - up < 40; up--)
+            {
+                if (lines[up].Equals("Extras:", StringComparison.OrdinalIgnoreCase) || SpecLabel.IsMatch(lines[up])) break;
+                if (lines[up].Contains(" - ") && !lines[up].StartsWith("-") && lines[up - 1].Length == 0)
+                {
+                    heading = lines[up];
+                    break;
+                }
+            }
+            var extras = new List<string>();
+            for (int down = i + 1; down < lines.Count && !SpecLabel.IsMatch(lines[down]); down++)
+                extras.Add(lines[down]);
+            releases.Add(Tuple.Create(heading, string.Join(Environment.NewLine, extras)));
+        }
+        return releases;
+    }
+
+    /// <summary>
+    /// How well a release's timed entries fit the clips: entries with a clip within two seconds, minus those without.
+    /// </summary>
+    internal static int ScoreRelease(List<Tuple<int, int, string>> entries, IList<int> clipDiscs, IList<double> clipSeconds)
+    {
+        int fit = entries.Count(entry => Enumerable.Range(0, clipSeconds.Count)
+            .Any(clip => clipDiscs[clip] == entry.Item1 && Math.Abs(clipSeconds[clip] - entry.Item2) <= 2));
+        return fit - (entries.Count - fit);
+    }
+
+    /// <summary>
+    /// Automatic matching pass. An entry gets a clip when it is the only clip left within two seconds and fits no
+    /// other open entry, or when a listed group lines up with exactly one run of consecutive MakeMKV title numbers.
+    /// Repeats until nothing changes, since each match removes a clip from the other entries' candidates.
+    /// Returns the clip index per entry, or -1.
+    /// </summary>
+    internal static int[] MatchByRuntime(List<Tuple<int, int, string>> entries, IList<List<int>> groups,
+        IList<int> clipDiscs, IList<double> clipSeconds, IList<int> clipTitles, out List<List<int>> candidates)
+    {
+        candidates = entries.Select(entry => Enumerable.Range(0, clipSeconds.Count)
+            .Where(clip => clipDiscs[clip] == entry.Item1 && Math.Abs(clipSeconds[clip] - entry.Item2) <= 2).ToList()).ToList();
+        var picked = Enumerable.Repeat(-1, entries.Count).ToArray();
+        var taken = new HashSet<int>();
+        var fits = candidates;
+        Func<int, List<int>> open = entry => fits[entry].Where(clip => !taken.Contains(clip)).ToList();
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            var openLists = Enumerable.Range(0, entries.Count).Select(entry => picked[entry] >= 0 ? new List<int>() : open(entry)).ToList();
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (openLists[i].Count != 1) continue;
+                int clip = openLists[i][0];
+                if (taken.Contains(clip) || openLists.Count(list => list.Contains(clip)) != 1) continue;
+                picked[i] = clip;
+                taken.Add(clip);
+                changed = true;
+            }
+            foreach (var group in groups.Where(group => group.Count > 1 && group.Any(entry => picked[entry] < 0)))
+            {
+                var runs = new List<int[]>();
+                foreach (int first in open(group[0]).Concat(picked[group[0]] >= 0 ? new[] { picked[group[0]] } : new int[0]))
+                {
+                    if (clipTitles[first] < 0) continue;
+                    var run = new int[group.Count];
+                    bool whole = true;
+                    for (int k = 0; k < group.Count && whole; k++)
+                    {
+                        int entry = group[k];
+                        int clip = Enumerable.Range(0, clipTitles.Count).Where(index =>
+                            clipTitles[index] == clipTitles[first] + k && clipDiscs[index] == clipDiscs[first])
+                            .DefaultIfEmpty(-1).First();
+                        whole = clip >= 0 && (picked[entry] == clip || (picked[entry] < 0 && open(entry).Contains(clip)));
+                        run[k] = clip;
+                    }
+                    if (whole) runs.Add(run);
+                }
+                if (runs.Count != 1) continue;
+                for (int k = 0; k < group.Count; k++)
+                {
+                    if (picked[group[k]] >= 0) continue;
+                    picked[group[k]] = runs[0][k];
+                    taken.Add(runs[0][k]);
+                    changed = true;
+                }
+            }
+        }
+        return picked;
     }
 
     internal static List<Tuple<int, int, string>> ParseExtraTimes(string listing, int disc,
@@ -1298,7 +1497,15 @@ Trailer (2:00)";
             bool nested = line.StartsWith("-") || line.StartsWith(@"\-");
             line = line.TrimStart('\\', '-', '*', ' ');
             if (!nested) group = "";
-            if (line.EndsWith(":")) { group = line.TrimEnd(':'); groupStart = entries.Count; continue; }
+            if (line.EndsWith(":"))
+            {
+                // "Deleted Scenes (Play All - 26:03):" names the group; the Play All runtime is not part of it.
+                group = Regex.Replace(line.TrimEnd(':'), @"\s*\(\s*Play All\b[^()]*\)\s*$", "", RegexOptions.IgnoreCase);
+                groupStart = entries.Count;
+                continue;
+            }
+            // Chapter numbers such as "1. - Alternate Beginning" or "10. Taking Diego Down".
+            line = Regex.Replace(line, @"^\d{1,3}\.\s*(?:-\s*)?(?=\S)", "");
             var time = Regex.Match(line, @"\((?:(\d{1,2}):)?(\d{1,3}):([0-5]\d)\)(?=\s*(?:\(|$))");
             if (disc <= 0 || !time.Success) continue;
             int hours;
@@ -1424,5 +1631,108 @@ Trailer (2:00)";
     private void ShowError(Exception error)
     {
         MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+}
+
+/// <summary>
+/// Scores the matcher against real rips in tests/cases. Each case folder holds listing.txt (the pasted page),
+/// clips.txt (file name, tab, h:mm:ss) and expected.txt (file name, tab, a fragment of the listed name,
+/// "main" or "-"). Prints a report; it measures, so a low score does not fail the build.
+/// </summary>
+internal static class CaseEval
+{
+    public static int Run(string root)
+    {
+        int right = 0, total = 0;
+        foreach (string folder in Directory.GetDirectories(root).OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+        {
+            var score = RunCase(folder);
+            right += score.Item1;
+            total += score.Item2;
+        }
+        Console.WriteLine();
+        Console.WriteLine("TOTAL  {0}/{1} files correct", right, total);
+        return 0;
+    }
+
+    private static Tuple<int, int> RunCase(string folder)
+    {
+        Console.WriteLine("== " + Path.GetFileName(folder));
+        string listing = File.ReadAllText(Path.Combine(folder, "listing.txt"));
+        var clips = ReadPairs(Path.Combine(folder, "clips.txt"));
+        var expected = ReadPairs(Path.Combine(folder, "expected.txt"));
+
+        var names = new List<string>();
+        var seconds = new List<double>();
+        foreach (var clip in clips)
+        {
+            // The user marks the main feature by hand before matching, so it is not a candidate here.
+            string want;
+            if (expected.TryGetValue(clip.Key, out want) && want == "main") continue;
+            names.Add(clip.Key);
+            seconds.Add(TimeSpan.Parse(clip.Value).TotalSeconds);
+        }
+        var discs = names.Select(name => 1).ToList();
+        var titles = names.Select(name => {
+            var title = Regex.Match(Path.GetFileNameWithoutExtension(name), @"_t(\d+)$", RegexOptions.IgnoreCase);
+            return title.Success ? int.Parse(title.Groups[1].Value) : -1;
+        }).ToList();
+        var releases = Organizer.SplitReleases(listing);
+        if (releases.Count > 0)
+        {
+            var scores = releases.Select(item => Organizer.ScoreRelease(Parse(item.Item2, null), discs, seconds)).ToList();
+            var chosen = releases[scores.IndexOf(scores.Max())];
+            string wantRelease;
+            expected.TryGetValue("release", out wantRelease);
+            bool releaseOk = wantRelease == null || chosen.Item1.StartsWith(wantRelease, StringComparison.OrdinalIgnoreCase);
+            Console.WriteLine("   {0} releases; picked {1}{2}", releases.Count, chosen.Item1,
+                releaseOk ? "" : "  (WRONG, want " + wantRelease + ")");
+            listing = chosen.Item2;
+        }
+        var groups = new Dictionary<Tuple<int, string, int>, List<int>>();
+        var entries = Parse(listing, groups);
+        List<List<int>> candidates;
+        int[] picked = Organizer.MatchByRuntime(entries, groups.OrderBy(group => group.Key.Item3).Select(group => group.Value).ToList(),
+            discs, seconds, titles, out candidates);
+        Console.WriteLine("   parsed {0} timed entries; {1} auto-matched", entries.Count, picked.Count(index => index >= 0));
+
+        var matchedName = new Dictionary<string, string>();
+        for (int i = 0; i < entries.Count; i++)
+            if (picked[i] >= 0) matchedName[names[picked[i]]] = entries[i].Item3;
+
+        int right = 0, total = 0;
+        foreach (var item in expected.Where(item => item.Value != "main" && item.Key != "release"))
+        {
+            total++;
+            string got;
+            matchedName.TryGetValue(item.Key, out got);
+            bool ok = item.Value == "-" ? got == null
+                : got != null && got.IndexOf(item.Value, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (ok) { right++; continue; }
+            Console.WriteLine("   {0,-14} want {1,-32} got {2}", item.Key,
+                item.Value == "-" ? "(unmatched)" : item.Value, got ?? "(unmatched)");
+        }
+        foreach (var entry in entries.Where(entry => Regex.IsMatch(entry.Item3, @"Play All|^\d+\.|\b\d+ -\d")))
+            Console.WriteLine("   name issue: " + entry.Item3);
+        Console.WriteLine("   score {0}/{1}", right, total);
+        return Tuple.Create(right, total);
+    }
+
+    private static List<Tuple<int, int, string>> Parse(string listing, Dictionary<Tuple<int, string, int>, List<int>> groups)
+    {
+        return Organizer.ParseExtraTimes(listing, 1, groups ?? new Dictionary<Tuple<int, string, int>, List<int>>(),
+            new Dictionary<int, int>());
+    }
+
+    private static Dictionary<string, string> ReadPairs(string path)
+    {
+        var pairs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string line in File.ReadAllLines(path))
+        {
+            if (line.Trim().Length == 0 || line.TrimStart().StartsWith("#")) continue;
+            var parts = line.Split('\t');
+            if (parts.Length >= 2) pairs[parts[0].Trim()] = parts[1].Trim();
+        }
+        return pairs;
     }
 }
