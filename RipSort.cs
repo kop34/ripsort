@@ -842,8 +842,8 @@ internal sealed class Organizer : Form
         {
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 5 };
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var input = new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical,
@@ -852,7 +852,9 @@ internal sealed class Organizer : Form
                 "Each loaded disc folder is matched to the listed disc whose runtimes it fits." };
             var releaseRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Visible = false, WrapContents = false };
             var releaseLabel = new Label { Text = "Release to match:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) };
-            var release = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 820, DropDownWidth = 1100 };
+            // Pages list a dozen or more releases; show them all rather than the default eight.
+            var release = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 820, DropDownWidth = 1100,
+                MaxDropDownItems = 40, IntegralHeight = false, DropDownHeight = 800 };
             releaseRow.Controls.Add(releaseLabel);
             releaseRow.Controls.Add(release);
             // Countries the user's discs usually come from. Among releases that fit equally well, these win.
@@ -867,10 +869,11 @@ internal sealed class Organizer : Form
             preferRow.Controls.Add(preferHint);
             var action = new Button { Text = "Find matches", AutoSize = true };
             StyleButton(action, true);
-            layout.Controls.Add(description, 0, 0);
-            layout.Controls.Add(input, 0, 1);
-            layout.Controls.Add(releaseRow, 0, 2);
-            layout.Controls.Add(preferRow, 0, 3);
+            preferRow.Margin = new Padding(0, 0, 0, 8);
+            layout.Controls.Add(preferRow, 0, 0);
+            layout.Controls.Add(description, 0, 1);
+            layout.Controls.Add(input, 0, 2);
+            layout.Controls.Add(releaseRow, 0, 3);
             layout.Controls.Add(action, 0, 4);
             dialog.Controls.Add(layout);
 
