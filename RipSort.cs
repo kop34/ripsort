@@ -846,8 +846,10 @@ internal sealed class Organizer : Form
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            // MaxLength 0 lifts the default 32,767-character limit, which cut whole DVDCompare pages short and
+            // dropped every release after the first half of the page.
             var input = new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical,
-                BackColor = Surface, ForeColor = Ink };
+                BackColor = Surface, ForeColor = Ink, MaxLength = 0 };
             var description = new Label { AutoSize = true, Text = "Paste the Extras listing, or a whole DVDCompare page (Ctrl+A, Ctrl+C). " +
                 "Each loaded disc folder is matched to the listed disc whose runtimes it fits." };
             var releaseRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Visible = false, WrapContents = false };
