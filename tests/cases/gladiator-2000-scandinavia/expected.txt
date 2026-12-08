@@ -1,0 +1,57 @@
+﻿# The PAL Universal 3-disc releases (Germany, Italy, Scandinavia, Spain, UK, Australia) share disc content. D8_t08 is the disc two easter egg (3:26), which the listing gives after "Easter eggs:". X1_t06 and BB1_t37 are play-alls of X2+X3 and the trailers/TV spots, which this listing only times as wholes.
+B1_t00.mkv	main
+B1_t01.mkv	Film introduction
+A1_t02.mkv	-
+A1_t03.mkv	-
+B1_t04.mkv	-
+C1_t00.mkv	Strength and Honor
+D1_t01.mkv	Tale of the Scribes
+D2_t02.mkv	Tools of War
+D3_t03.mkv	Attire of the Realm
+D4_t04.mkv	Heat of Battle
+D5_t05.mkv	Shadows and Dust
+D6_t06.mkv	Glory of Rome
+D7_t07.mkv	Echoes in Eternity
+D8_t08.mkv	-
+A1_t09.mkv	-
+B2_t11.mkv	-
+B3_t10.mkv	-
+C1_t12.mkv	-
+M1_t01.mkv	Production Design Primer
+P1_t02.mkv	Storyboard Demonstration
+R3_t07.mkv	Germania Battlefront
+S3_t09.mkv	Chain Fight
+T3_t11.mkv	Battle of Carthage
+X1_t06.mkv	Alternate Title Design
+Y1_t13.mkv	Blood Vision
+Z1_t14.mkv	Rhino Fight
+AB1_t05.mkv	Choose Your Weapon
+L2_t00.mkv	VFX Explorations
+BB1_t37.mkv	Trailers
+X2_t03.mkv	-
+X3_t04.mkv	-
+BB2_t36.mkv	-
+BB3_t35.mkv	-
+A1_t38.mkv	-
+DB2_t40.mkv	-
+L2_t39.mkv	-
+CB1_t15.mkv	-
+CB1_t16.mkv	-
+CB1_t17.mkv	-
+CB1_t18.mkv	-
+CB1_t19.mkv	-
+CB1_t20.mkv	-
+CB1_t21.mkv	-
+CB1_t22.mkv	-
+CB1_t23.mkv	-
+CB1_t24.mkv	-
+CB1_t25.mkv	-
+CB1_t26.mkv	-
+CB1_t27.mkv	-
+CB1_t28.mkv	-
+CB1_t29.mkv	-
+CB1_t30.mkv	-
+CB1_t31.mkv	-
+CB1_t32.mkv	-
+CB1_t33.mkv	-
+CB1_t34.mkv	-
