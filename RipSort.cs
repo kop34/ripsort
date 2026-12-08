@@ -102,17 +102,36 @@ internal sealed class ExportPlan
         foreach (Clip clip in selected)
         {
             bool main = clip.Category == "Main feature";
-            string name = main && !multipleVersions ? movie : clip.Name.Trim();
-            if (main && string.IsNullOrWhiteSpace(name))
+            string name = main ? VersionLabel(movie, clip, multipleVersions) : clip.Name.Trim();
+            if (main && multipleVersions && name.Length == 0)
                 throw new InvalidOperationException("Enter a version label for each main feature.");
+            if (main) name = name.Length == 0 ? movie : movie + " - " + name;
             ValidateName(name);
-            if (main && multipleVersions) name = movie + " - " + name;
             string folder = main ? movieFolder : Path.Combine(movieFolder, clip.Category);
             string destination = Path.Combine(folder, name + ".mkv");
             if (!destinations.Add(destination))
                 throw new IOException("Two clips have the same destination. Choose a different name.\n\n" + destination);
             Files.Add(new KeyValuePair<string, string>(clip.Path, destination));
         }
+    }
+
+    // The label a main feature adds after "Movie (Year) - ". A typed label is kept, with any leading movie
+    // title removed so "Gladiator (2000) - Extended Edition" is not doubled. A lone main feature whose name
+    // is still the ripped file name gets no label; multiple versions keep every label to stay distinct.
+    internal static string VersionLabel(string movie, Clip clip, bool multipleVersions)
+    {
+        string label = (clip.Name ?? "").Trim();
+        string title = Regex.Replace(movie, @"\s*\[[^\]]*\]", "").Trim();
+        foreach (string prefix in new[] { movie.Trim(), title })
+        {
+            if (prefix.Length == 0 || !label.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            label = label.Substring(prefix.Length).TrimStart(' ', '-', '–').Trim();
+            break;
+        }
+        if (multipleVersions) return label;
+        string stem = Regex.Escape(Path.GetFileNameWithoutExtension(clip.Path ?? ""));
+        bool untouched = Regex.IsMatch(label, @"^(?:Disc \d+ - )?" + stem + @"(?: \(\d+\))?$", RegexOptions.IgnoreCase);
+        return untouched ? "" : label;
     }
 
     private static void ValidateName(string name)
@@ -182,7 +201,7 @@ internal sealed class ExportPlan
             File.WriteAllText(featurette, "featurette");
             File.WriteAllText(interview, "interview");
             var clips = new[] {
-                new Clip { Path = source, Name = "Movie clip", Category = "Main feature" },
+                new Clip { Path = source, Name = "source", Category = "Main feature" },
                 new Clip { Path = featurette, Name = "Making of", Category = "featurettes" },
                 new Clip { Path = interview, Name = "Cast interview", Category = "interviews" },
                 new Clip { Path = source, Name = "Studio logo", Category = "Main feature", Skipped = true }
@@ -204,6 +223,15 @@ internal sealed class ExportPlan
                 throw new Exception("Export verification failed.");
             if (plan.Check(root, out bytes, out available).Count != 3)
                 throw new Exception("Expected the second export to report three collisions.");
+            Func<string, string, string> single = (folder, label) => Path.GetFileName(new ExportPlan(root, folder,
+                new[] { new Clip { Path = source, Name = label, Category = "Main feature" } }).Files[0].Value);
+            if (single("Gladiator (2000)", "Disc 1 - source (2)") != "Gladiator (2000).mkv" ||
+                single("Gladiator (2000)", "Extended Edition") != "Gladiator (2000) - Extended Edition.mkv" ||
+                single("Gladiator (2000)", "Gladiator (2000) - Extended Edition") != "Gladiator (2000) - Extended Edition.mkv" ||
+                single("Gladiator (2000) [imdbid-tt0172495]", "Gladiator (2000) - Extended Edition") !=
+                    "Gladiator (2000) [imdbid-tt0172495] - Extended Edition.mkv" ||
+                single("Gladiator (2000)", "gladiator (2000)") != "Gladiator (2000).mkv")
+                throw new Exception("A single main feature did not keep its typed version label.");
             string versionFolder = "Clerks (1994) [imdbid-tt0109445]";
             var versions = new[] {
                 new Clip { Path = source, Name = "01 Theatrical Cut", Category = "Main feature" },
