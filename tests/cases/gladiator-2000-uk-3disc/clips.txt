@@ -1,4 +1,4 @@
-﻿# Gladiator (2000), R2 Scandinavia, Universal 3 Disc Extended Special Edition.
+# Gladiator (2000), R2 United Kingdom, Universal 3 Disc Extended Special Edition (same discs as the Scandinavian release).
 # Lengths from Windows Explorer's Length column. The third column is the disc folder's load order.
 A1_t02.mkv	00:00:47	1
 A1_t03.mkv	00:00:23	1

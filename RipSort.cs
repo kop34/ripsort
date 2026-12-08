@@ -120,7 +120,7 @@ internal sealed class ExportPlan
         string[] reserved = { "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$" };
         string stem = name.Split('.')[0].TrimEnd().ToUpperInvariant();
         bool device = stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) &&
-            "123456789Ã‚Â¹Ã‚Â²Ã‚Â³".Contains(stem[3]);
+            "123456789¹²³".Contains(stem[3]);
         if (string.IsNullOrWhiteSpace(name) || name.EndsWith(".") ||
             name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || reserved.Contains(stem) || device)
             throw new InvalidOperationException("Enter a valid Windows file or folder name.\n\n" + name);
@@ -135,7 +135,7 @@ internal sealed class ExportPlan
         {
             for (int i = 0; i < Files.Count; i++)
             {
-                progress.Report(string.Format("Copying {0} of {1} Ã¢â‚¬â€ {2}", i + 1, Files.Count, Path.GetFileName(Files[i].Key)));
+                progress.Report(string.Format("Copying {0} of {1} — {2}", i + 1, Files.Count, Path.GetFileName(Files[i].Key)));
                 File.Copy(Files[i].Key, Path.Combine(staging, i.ToString()), false);
             }
             for (int i = 0; i < Files.Count; i++)
@@ -271,6 +271,7 @@ internal sealed class Organizer : Form
     private Guid draftId = Guid.NewGuid();
     private string DraftDirectory { get { return Path.Combine(Path.GetDirectoryName(draftPath), "movies"); } }
     private string ExportPreference { get { return Path.Combine(Path.GetDirectoryName(draftPath), "export-folder.txt"); } }
+    private string PreferredReleases { get { return Path.Combine(Path.GetDirectoryName(draftPath), "preferred-countries.txt"); } }
     private readonly Timer draftTimer = new Timer { Interval = 700 };
 
     public Organizer(string draftFile = null)
@@ -373,8 +374,8 @@ internal sealed class Organizer : Form
         var shortcuts = CategoryShortcuts.Select(item => item.Key + " " + item.Value).ToArray();
         var shortcutGuide = new Label { AutoSize = true, Dock = DockStyle.Fill, Padding = new Padding(5),
             BackColor = Surface, BorderStyle = BorderStyle.FixedSingle,
-            Text = "Clip list shortcuts   Ã‚Â·   Space plays from start   Ã‚Â·   S toggles Skip\n" +
-                string.Join("   Ã‚Â·   ", shortcuts.Take(6)) + "\n" + string.Join("   Ã‚Â·   ", shortcuts.Skip(6)) };
+            Text = "Clip list shortcuts   ·   Space plays from start   ·   S toggles Skip\n" +
+                string.Join("   ·   ", shortcuts.Take(6)) + "\n" + string.Join("   ·   ", shortcuts.Skip(6)) };
 
         playback.Controls.Add(new Label { Text = "Play selected clip", AutoSize = true, Padding = new Padding(0, 7, 5, 0) });
         AddPlaybackButton("Start", 0);
@@ -564,7 +565,7 @@ internal sealed class Organizer : Form
                         XElement draft = XElement.Load(path);
                         var clip = draft.Element("clip");
                         if (clip == null) continue;
-                        string label = (string)draft.Attribute("movie") + "  Ã‚Â·  " + Path.GetDirectoryName((string)clip.Attribute("path"));
+                        string label = (string)draft.Attribute("movie") + "  ·  " + Path.GetDirectoryName((string)clip.Attribute("path"));
                         list.Items.Add(new KeyValuePair<string, XElement>(label, draft));
                     }
                     catch (System.Xml.XmlException) { }
@@ -837,11 +838,12 @@ internal sealed class Organizer : Form
     {
         if (!grid.EndEdit()) return;
         using (var dialog = new Form { Text = "Match pasted extras", StartPosition = FormStartPosition.CenterParent,
-            ClientSize = new Size(760, 490), Font = Font, BackColor = Canvas, ForeColor = Ink, Icon = Icon })
+            ClientSize = new Size(1000, 560), Font = Font, BackColor = Canvas, ForeColor = Ink, Icon = Icon })
         {
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 4 };
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 5 };
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var input = new TextBox { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Vertical,
@@ -850,15 +852,26 @@ internal sealed class Organizer : Form
                 "Each loaded disc folder is matched to the listed disc whose runtimes it fits." };
             var releaseRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Visible = false, WrapContents = false };
             var releaseLabel = new Label { Text = "Release to match:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) };
-            var release = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 620 };
+            var release = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 820, DropDownWidth = 1100 };
             releaseRow.Controls.Add(releaseLabel);
             releaseRow.Controls.Add(release);
+            // Countries the user's discs usually come from. Among releases that fit equally well, these win.
+            var preferRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
+            var preferLabel = new Label { Text = "Preferred countries:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) };
+            var prefer = new TextBox { Width = 360, BackColor = Surface, ForeColor = Ink,
+                Text = File.Exists(PreferredReleases) ? File.ReadAllText(PreferredReleases).Trim() : "" };
+            var preferHint = new Label { Text = "e.g. United Kingdom, Scandinavia", AutoSize = true, ForeColor = SkippedInk,
+                Margin = new Padding(6, 6, 0, 0) };
+            preferRow.Controls.Add(preferLabel);
+            preferRow.Controls.Add(prefer);
+            preferRow.Controls.Add(preferHint);
             var action = new Button { Text = "Find matches", AutoSize = true };
             StyleButton(action, true);
             layout.Controls.Add(description, 0, 0);
             layout.Controls.Add(input, 0, 1);
             layout.Controls.Add(releaseRow, 0, 2);
-            layout.Controls.Add(action, 0, 3);
+            layout.Controls.Add(preferRow, 0, 3);
+            layout.Controls.Add(action, 0, 4);
             dialog.Controls.Add(layout);
 
             int defaultDisc = discFolders.Count == 1 ? 1 : 0;
@@ -869,7 +882,7 @@ internal sealed class Organizer : Form
             }).ToList();
             var clipSeconds = eligible.Select(RuntimeSeconds).ToList();
             var releases = new List<Tuple<string, string>>();
-            input.TextChanged += delegate {
+            Action refreshReleases = delegate {
                 releases = SplitReleases(input.Text);
                 release.Items.Clear();
                 releaseRow.Visible = releases.Count > 0;
@@ -886,12 +899,23 @@ internal sealed class Organizer : Form
                     // Say so when a loaded folder matched a different listed disc, e.g. disc three opened on its own.
                     string moved = string.Join(", ", map.Where(pair => pair.Key != pair.Value).OrderBy(pair => pair.Value)
                         .Select(pair => string.Format("your disc {0} = listed disc {1}", pair.Value, pair.Key)));
-                    release.Items.Add(item.Item1 + (listed.Count == 0 ? "  Ã‚Â·  no runtimes"
-                        : string.Format("  Ã‚Â·  {0} timed, {1} fit your clips", timed.Count, fit))
-                        + (fit > 0 && moved.Length > 0 ? "  Ã‚Â·  " + moved : ""));
+                    release.Items.Add(item.Item1 + (listed.Count == 0 ? "  ·  no runtimes"
+                        : string.Format("  ·  {0} timed, {1} fit your clips", timed.Count, fit))
+                        + (fit > 0 && moved.Length > 0 ? "  ·  " + moved : ""));
                     return ScoreRelease(timed, clipDiscs, clipSeconds);
                 }).ToList();
-                release.SelectedIndex = scores.IndexOf(scores.Max());
+                release.SelectedIndex = PickRelease(releases.Select(item => item.Item1).ToList(), scores, ParsePreferred(prefer.Text));
+            };
+            input.TextChanged += delegate { refreshReleases(); };
+            prefer.TextChanged += delegate {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(PreferredReleases));
+                    File.WriteAllText(PreferredReleases, prefer.Text.Trim());
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                if (releases.Count > 0) refreshReleases();
             };
             action.Click += delegate {
                 var groups = new Dictionary<Tuple<int, string, int>, List<int>>();
@@ -997,7 +1021,7 @@ internal sealed class Organizer : Form
                         .Any(other => Math.Abs(RuntimeSeconds(standalone) - other.Item2) <= 6))
                     covered.Add(standalone);
             }
-            string details = "Disc " + entry.Item1 + " Ã‚Â· " + DisplayRuntime(entry.Item2) + " video + " +
+            string details = "Disc " + entry.Item1 + " · " + DisplayRuntime(entry.Item2) + " video + " +
                 DisplayRuntime(note.Value) + " introduction = " + DisplayRuntime(combined) + "." +
                 Environment.NewLine + (covered.Count == 0
                     ? "No standalone files could be identified confidently. Choosing the combined file will skip zero clips."
@@ -1026,7 +1050,7 @@ internal sealed class Organizer : Form
                 .OrderBy(row => Math.Abs(RuntimeSeconds(row) - combined)).ToList();
             if (candidates.Count == 0) continue;
             string name = CleanExtraName(group.Key.Item2 + " - Play All");
-            string details = "Disc " + disc + " Ã‚Â· Individual clips total " + DisplayRuntime(combined) +
+            string details = "Disc " + disc + " · Individual clips total " + DisplayRuntime(combined) +
                 ". If you use the compilation, these clips will be marked Skip:" + Environment.NewLine +
                 string.Join(Environment.NewLine, members.Select(row => row.Cells[0].Value + "  " +
                     DisplayRuntime(RuntimeSeconds(row)) + "  " + row.Cells[3].Value));
@@ -1049,7 +1073,7 @@ internal sealed class Organizer : Form
                     && Math.Abs(RuntimeSeconds(row) - entry.Item2) <= 6)
                 .OrderBy(row => Math.Abs(RuntimeSeconds(row) - entry.Item2)).ToList();
             if (candidates.Count == 0) continue;
-            string details = "Disc " + entry.Item1 + " Ã‚Â· Listed runtime " + DisplayRuntime(entry.Item2) +
+            string details = "Disc " + entry.Item1 + " · Listed runtime " + DisplayRuntime(entry.Item2) +
                 Environment.NewLine + entry.Item3;
             if (ReviewOneMatch(owner, "Review remaining matches", details, entry.Item3, entry.Item2, candidates, false)
                 == DialogResult.Cancel) return;
@@ -1239,9 +1263,9 @@ internal sealed class Organizer : Form
             Action<int> refresh = index => {
                 var entry = entries[index];
                 string result = choices[index] != null ? describe(choices[index]) :
-                    candidates[index].Count == 0 ? "No match" : candidates[index].Count + " candidate(s) Ã‚Â· review";
+                    candidates[index].Count == 0 ? "No match" : candidates[index].Count + " candidate(s) · review";
                 listing.Items[index] = "Disc " + entry.Item1 + "  " + TimeSpan.FromSeconds(entry.Item2).ToString(@"hh\:mm\:ss") +
-                    "  " + entry.Item3 + "  Ã¢â€ â€™  " + result;
+                    "  " + entry.Item3 + "  →  " + result;
             };
             for (int i = 0; i < entries.Count; i++) { listing.Items.Add(""); refresh(i); }
             bool changing = false;
@@ -1353,6 +1377,13 @@ Trailer (2:00)";
         if (releases.Count != 2 || releases[0].Item1 != "R2 Denmark - Swedish Film" ||
             releases[1].Item1 != "R2 United Kingdom - Entertainment In Video")
             throw new Exception("Releases were not split from a pasted page.");
+        var edition = SplitReleases("\n    R2 United Kingdom - Universal Pictures\n    3 Disc Extended Special Edition\n    Extras:\n    Trailer (1:00)\n");
+        if (edition.Count != 1 || edition[0].Item1 != "R2 United Kingdom - Universal Pictures - 3 Disc Extended Special Edition")
+            throw new Exception("The edition line was not added to the release name.");
+        if (PickRelease(new[] { "R2 Germany - Universal", "R2 United Kingdom - Universal", "R2 Scandinavia - Universal" },
+                new[] { 5, 5, 5 }, ParsePreferred("Scandinavia, United Kingdom")) != 2 ||
+            PickRelease(new[] { "R2 Germany - Universal", "R2 Scandinavia - Universal" }, new[] { 6, 5 }, new[] { "Scandinavia" }) != 0)
+            throw new Exception("Preferred countries did not break ties, or overrode a better fit.");
         var groups = new Dictionary<Tuple<int, string, int>, List<int>>();
         var uk = ParseExtraTimes(releases[1].Item2, 1, groups, new Dictionary<int, int>());
         var expected = new[] {
@@ -1397,7 +1428,11 @@ Trailer (2:00)";
                 if (lines[up].Equals("Extras:", StringComparison.OrdinalIgnoreCase) || SpecLabel.IsMatch(lines[up])) break;
                 if (lines[up].Contains(" - ") && !lines[up].StartsWith("-") && lines[up - 1].Length == 0)
                 {
-                    heading = lines[up];
+                    // Add the edition line(s) between heading and "Extras:", so that releases from the same company
+                    // read apart: "R2 United Kingdom - Universal Pictures - 3 Disc Extended Special Edition".
+                    // Stop at the first label such as "Commentaries:", which can come before "Extras:".
+                    var edition = lines.Skip(up + 1).Take(i - up - 1).TakeWhile(line => line.Length > 0 && !line.EndsWith(":")).ToList();
+                    heading = string.Join(" - ", new[] { lines[up] }.Concat(edition));
                     break;
                 }
             }
@@ -1407,6 +1442,25 @@ Trailer (2:00)";
             releases.Add(Tuple.Create(heading, string.Join(Environment.NewLine, extras)));
         }
         return releases;
+    }
+
+    /// <summary>
+    /// The release to preselect: the best score, and among releases tied on it the one whose heading names the
+    /// earliest preferred country (e.g. "United Kingdom, Scandinavia"), else the first listed.
+    /// </summary>
+    internal static int PickRelease(IList<string> headings, IList<int> scores, IList<string> preferred)
+    {
+        int best = scores.Max();
+        var tied = Enumerable.Range(0, scores.Count).Where(index => scores[index] == best).ToList();
+        foreach (string country in preferred ?? new string[0])
+            foreach (int index in tied)
+                if (headings[index].IndexOf(country, StringComparison.OrdinalIgnoreCase) >= 0) return index;
+        return tied[0];
+    }
+
+    internal static List<string> ParsePreferred(string text)
+    {
+        return (text ?? "").Split(',', ';', '\n').Select(item => item.Trim()).Where(item => item.Length > 0).ToList();
     }
 
     /// <summary>
@@ -1496,7 +1550,7 @@ Trailer (2:00)";
     /// <summary>
     /// Pairs each loaded disc folder with at most one listed disc so that the most listed runtimes have a clip within
     /// two seconds; ties keep folders on the disc of the same number. Lets a lone disc three, or discs added out of
-    /// order, match the right part of the listing. Returns listed disc Ã¢â€ â€™ folder disc.
+    /// order, match the right part of the listing. Returns listed disc → folder disc.
     /// </summary>
     internal static Dictionary<int, int> MapDiscs(List<Tuple<int, int, string>> entries, IList<int> clipDiscs, IList<double> clipSeconds)
     {
@@ -1633,12 +1687,12 @@ Trailer (2:00)";
                     ulong? free;
                     var issues = candidate.Check(destination, out bytes, out free);
                     string space = free.HasValue ? FormatSize(free.Value) + " available" : "Available space could not be verified";
-                    string summary = candidate.Files.Count + " files Ã‚Â· " + FormatSize((ulong)bytes) + " to copy Ã‚Â· " + space;
+                    string summary = candidate.Files.Count + " files · " + FormatSize((ulong)bytes) + " to copy · " + space;
                     list.Text = summary + Environment.NewLine + Environment.NewLine +
                         (issues.Count == 0 ? "" : string.Join(Environment.NewLine, issues) + Environment.NewLine + Environment.NewLine) +
                         string.Join(Environment.NewLine, candidate.Files.Select(file =>
                             new DirectoryInfo(Path.GetDirectoryName(file.Key)).Name + " / " + Path.GetFileName(file.Key) +
-                            "  Ã¢â€ â€™  " + file.Value));
+                            "  →  " + file.Value));
                     if (issues.Count == 0) reviewed = candidate;
                     copy.Enabled = reviewed != null;
                 }
@@ -1745,7 +1799,11 @@ internal static class CaseEval
         {
             var scores = releases.Select(item => Organizer.ScoreRelease(
                 Parse(item.Item2, defaultDisc, null, discs, seconds), discs, seconds)).ToList();
-            var chosen = releases[scores.IndexOf(scores.Max())];
+            // An optional "prefer" line in expected.txt stands in for the user's preferred countries.
+            string prefer;
+            expected.TryGetValue("prefer", out prefer);
+            var chosen = releases[Organizer.PickRelease(releases.Select(item => item.Item1).ToList(), scores,
+                Organizer.ParsePreferred(prefer))];
             string wantRelease;
             expected.TryGetValue("release", out wantRelease);
             bool releaseOk = wantRelease == null || chosen.Item1.StartsWith(wantRelease, StringComparison.OrdinalIgnoreCase);
@@ -1765,7 +1823,7 @@ internal static class CaseEval
             if (picked[i] >= 0) matchedName[names[picked[i]]] = entries[i].Item3;
 
         int right = 0, total = 0;
-        foreach (var item in expected.Where(item => item.Value != "main" && item.Key != "release"))
+        foreach (var item in expected.Where(item => item.Value != "main" && item.Key != "release" && item.Key != "prefer"))
         {
             total++;
             string got;

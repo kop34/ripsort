@@ -1,4 +1,7 @@
-﻿# The PAL Universal 3-disc releases (Germany, Italy, Scandinavia, Spain, UK, Australia) share disc content. D8_t08 is the disc two easter egg (3:26), which the listing gives after "Easter eggs:". X1_t06 and BB1_t37 are play-alls of X2+X3 and the trailers/TV spots, which this listing only times as wholes.
+# The PAL Universal 3-disc releases (Germany, Italy, Scandinavia, Spain, UK, Australia) share disc content. D8_t08 is the disc two easter egg (3:26), which the listing gives after "Easter eggs:". X1_t06 and BB1_t37 are play-alls of X2+X3 and the trailers/TV spots, which this listing only times as wholes.
+# The user owns the UK release and prefers UK, then Scandinavian releases when several fit equally.
+prefer	United Kingdom, Scandinavia
+release	R2 United Kingdom - Universal Pictures - 3 Disc Extended Special Edition
 M1_t01.mkv	Production Design Primer
 P1_t02.mkv	Storyboard Demonstration
 R3_t07.mkv	Germania Battlefront
