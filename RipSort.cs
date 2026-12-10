@@ -1515,11 +1515,20 @@ Trailer (2:00)";
     internal static int[] MatchByRuntime(List<Tuple<int, int, string>> entries, IList<List<int>> groups,
         IList<int> clipDiscs, IList<double> clipSeconds, IList<int> clipTitles, out List<List<int>> candidates)
     {
+        // A play-all is wanted whole. Listings often time it from another release or region, so it may be off by
+        // up to 2%.
+        var playAlls = FindPlayAlls(clipDiscs, clipSeconds, clipTitles);
         candidates = entries.Select(entry => Enumerable.Range(0, clipSeconds.Count)
-            .Where(clip => clipDiscs[clip] == entry.Item1 && Math.Abs(clipSeconds[clip] - entry.Item2) <= 2).ToList()).ToList();
+            .Where(clip => clipDiscs[clip] == entry.Item1 &&
+                Math.Abs(clipSeconds[clip] - entry.Item2) <= (playAlls.ContainsKey(clip) ? Math.Max(2, entry.Item2 * 0.02) : 2))
+            .ToList()).ToList();
         var picked = Enumerable.Repeat(-1, entries.Count).ToArray();
         var taken = new HashSet<int>();
         var fits = candidates;
+        // A listed group of three or more where most parts fit no clip is not on these discs, as with trailers for
+        // other films: a part that happens to fit a clip is only matched as part of a run.
+        var sparse = new HashSet<int>(groups.Where(group => group.Count >= 3 &&
+            group.Count(entry => fits[entry].Count > 0) * 2 < group.Count).SelectMany(group => group));
         Func<int, List<int>> open = entry => fits[entry].Where(clip => !taken.Contains(clip)).ToList();
         bool changed = true;
         while (changed)
@@ -1530,7 +1539,11 @@ Trailer (2:00)";
             {
                 if (openLists[i].Count != 1) continue;
                 int clip = openLists[i][0];
-                if (taken.Contains(clip) || openLists.Count(list => list.Contains(clip)) != 1) continue;
+                // A clip that fits several entries goes to one that is at least two seconds closer than the rest.
+                double distance = Math.Abs(clipSeconds[clip] - entries[i].Item2);
+                if (taken.Contains(clip) || sparse.Contains(i) || Enumerable.Range(0, entries.Count).Any(other => other != i &&
+                        openLists[other].Contains(clip) && Math.Abs(clipSeconds[clip] - entries[other].Item2) < distance + 2))
+                    continue;
                 picked[i] = clip;
                 taken.Add(clip);
                 changed = true;
@@ -1565,6 +1578,36 @@ Trailer (2:00)";
             }
         }
         return picked;
+    }
+
+    /// <summary>
+    /// Finds play-alls: a clip whose length is the sum of a run of two or more clips on the same disc with
+    /// consecutive MakeMKV title numbers, where the play-all's own title number is next to the run. Explorer
+    /// truncates each length to whole seconds, so the sum may fall short by up to a second per chapter, but it
+    /// may not exceed the play-all by more than a second. Returns play-all clip → its chapter clips.
+    /// </summary>
+    internal static Dictionary<int, List<int>> FindPlayAlls(IList<int> clipDiscs, IList<double> clipSeconds, IList<int> clipTitles)
+    {
+        var found = new Dictionary<int, List<int>>();
+        foreach (var disc in Enumerable.Range(0, clipSeconds.Count).Where(clip => clipTitles[clip] >= 0).GroupBy(clip => clipDiscs[clip]))
+        {
+            var ordered = disc.OrderBy(clip => clipTitles[clip]).ToList();
+            for (int start = 0; start < ordered.Count; start++)
+            {
+                double sum = clipSeconds[ordered[start]];
+                for (int end = start + 1; end < ordered.Count && clipTitles[ordered[end]] == clipTitles[ordered[end - 1]] + 1; end++)
+                {
+                    sum += clipSeconds[ordered[end]];
+                    var run = ordered.GetRange(start, end - start + 1);
+                    if (sum < 60) continue;
+                    int before = clipTitles[ordered[start]] - 1, after = clipTitles[ordered[end]] + 1;
+                    foreach (int whole in ordered.Where(clip => (clipTitles[clip] == before || clipTitles[clip] == after) &&
+                        !found.ContainsKey(clip) && sum - clipSeconds[clip] <= 1 && clipSeconds[clip] - sum <= run.Count + 2))
+                        found[whole] = run;
+                }
+            }
+        }
+        return found;
     }
 
     /// <summary>
@@ -1623,7 +1666,7 @@ Trailer (2:00)";
     {
         string[] discNames = { "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN" };
         var entries = new List<Tuple<int, int, string>>();
-        string group = "";
+        string group = "", untimed = "";
         int groupStart = 0;
         foreach (string raw in Regex.Split(System.Net.WebUtility.HtmlDecode(listing), @"\r\n|\n|\r"))
         {
@@ -1635,7 +1678,7 @@ Trailer (2:00)";
                 if (!int.TryParse(number, out disc)) disc = Array.IndexOf(discNames, number.ToUpperInvariant()) + 1;
                 int folder;
                 if (discMap != null) disc = discMap.TryGetValue(disc, out folder) ? folder : 0;
-                group = "";
+                group = untimed = "";
                 continue;
             }
             bool nested = line.StartsWith("-") || line.StartsWith(@"\-");
@@ -1654,6 +1697,13 @@ Trailer (2:00)";
             // "Blood Vision (2:16) with optional Ridley Scott commentary".
             var time = Regex.Match(line, @"\((?:(\d{1,2}):)?(\d{1,3}):([0-5]\d)\)(?=\s*(?:\(|$|with\s+optional\b))",
                 RegexOptions.IgnoreCase);
+            // An untimed line followed by "- " parts also names a group, as "Bonus trailers" does.
+            if (nested && group.Length == 0 && untimed.Length > 0)
+            {
+                group = untimed;
+                groupStart = entries.Count;
+            }
+            if (!nested) untimed = time.Success ? "" : line;
             if (disc <= 0 || !time.Success) continue;
             int hours;
             int.TryParse(time.Groups[1].Value, out hours);
