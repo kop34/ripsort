@@ -1,0 +1,29 @@
+# The disc matches R2 Germany (Universum): deleted scenes intro 1:51, blooper reel 27:38, blooper intro 2:16.
+# The Danish cover times the film intro at 4:37, as every other release does; DVDCompare's German 3:10 looks wrong.
+# E1_t04 is the deleted scenes play-all (35:58; Germany lists 36:32). E2-F7 are its 15 chapters (they sum to 35:51).
+# Germany does not list the scenes one by one, so they stay unmatched here. R4 Australia names 13 of them.
+# B3_t22 (8:01) is not listed anywhere; A1_t00 is a logo.
+release	R2 Germany
+C1_t01.mkv	main
+A1_t00.mkv	-
+B3_t22.mkv	-
+C1_t02.mkv	Film introduction
+D1_t03.mkv	Deleted Scenes introduction
+D2_t20.mkv	How Movies Are Made
+D2_t21.mkv	Blooper Reel introduction
+E1_t04.mkv	Deleted Scenes
+E2_t05.mkv	-
+E3_t06.mkv	-
+E4_t07.mkv	-
+E5_t08.mkv	-
+E6_t09.mkv	-
+E7_t10.mkv	-
+E8_t11.mkv	-
+E9_t12.mkv	-
+F1_t13.mkv	-
+F2_t14.mkv	-
+F3_t15.mkv	-
+F4_t16.mkv	-
+F5_t17.mkv	-
+F6_t18.mkv	-
+F7_t19.mkv	-
