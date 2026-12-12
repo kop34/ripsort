@@ -301,6 +301,11 @@ internal sealed class Organizer : Form
     private string ExportPreference { get { return Path.Combine(Path.GetDirectoryName(draftPath), "export-folder.txt"); } }
     private string PreferredReleases { get { return Path.Combine(Path.GetDirectoryName(draftPath), "preferred-countries.txt"); } }
     private readonly Timer draftTimer = new Timer { Interval = 700 };
+    // What the last applied match started from: the pasted text, the release and preferred countries it used, the
+    // names it listed and what the automatic pass picked. The dev build writes these out as a test case.
+    private string lastListing, lastRelease, lastPrefer;
+    private HashSet<string> lastListedNames;
+    private Dictionary<Clip, string> lastAutoMatch;
 
     public Organizer(string draftFile = null)
     {
@@ -358,6 +363,15 @@ internal sealed class Organizer : Form
         toolbar.Controls.Add(matchExtras);
         toolbar.Controls.Add(categorize);
         toolbar.Controls.Add(export);
+#if DEV
+        var saveCase = new Button { Text = "Save test case", AutoSize = true };
+        StyleButton(saveCase, false);
+        saveCase.Click += delegate {
+            try { status.Text = "Test case saved to " + SaveTestCase(); }
+            catch (Exception error) { ShowError(error); }
+        };
+        toolbar.Controls.Add(saveCase);
+#endif
         StyleButton(open, false);
         StyleButton(addDisc, false);
         StyleButton(resume, false);
@@ -842,6 +856,9 @@ internal sealed class Organizer : Form
             if (string.IsNullOrWhiteSpace(root)) root = DefaultRipFolder;
             ExportPlan plan;
             if (!Confirm(clips, ref root, out plan)) return;
+#if DEV
+            string caseFolder = SaveTestCase();
+#endif
             Directory.CreateDirectory(Path.GetDirectoryName(ExportPreference));
             File.WriteAllText(ExportPreference, root);
             SetBusy(true);
@@ -853,6 +870,9 @@ internal sealed class Organizer : Form
             });
             await Task.Run(() => plan.Copy(root, progress));
             status.Text = string.Format("Exported {0} files to {1}. {2}", plan.Files.Count, root, warning);
+#if DEV
+            status.Text += " Test case saved to " + caseFolder;
+#endif
         }
         catch (Exception error)
         {
@@ -862,6 +882,79 @@ internal sealed class Organizer : Form
         finally { SetBusy(false); }
     }
 
+#if DEV
+    /// <summary>
+    /// Writes the current rip as a tests/cases folder next to the rip folder, named "(movie) - test case":
+    /// listing.txt (the last pasted text), clips.txt (file, runtime, disc), expected.txt (the rows as they stand now, the "after") and before.txt
+    /// (what the automatic pass picked). Review expected.txt, then move the folder into tests/cases.
+    /// </summary>
+    private string SaveTestCase()
+    {
+        grid.EndEdit();
+        if (grid.Rows.Count == 0) throw new InvalidOperationException("Open a rip folder first.");
+        string name = string.Join("", movie.Text.Trim().Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        var rows = grid.Rows.Cast<DataGridViewRow>().OrderBy(row => ((Clip)row.Tag).LoadOrder).ToList();
+        // Beside the (first) rip folder, e.g. C:\video\Gladiator next to C:\video\GLADIATOR_D1.
+        string rip = Path.GetDirectoryName(((Clip)rows[0].Tag).Path);
+        string folder = Path.Combine(Path.GetDirectoryName(rip) ?? rip, (name.Length > 0 ? name : "Rip") + " - test case");
+        Directory.CreateDirectory(folder);
+        Func<DataGridViewRow, string> fileOf = row => Path.GetFileName(((Clip)row.Tag).Path);
+        bool multiDisc = discFolders.Count > 1;
+        Func<DataGridViewRow, string> discOf = row => {
+            var disc = Regex.Match(Convert.ToString(row.Cells[0].Value), @"^Disc (\d+) / ");
+            return disc.Success ? disc.Groups[1].Value : "1";
+        };
+        if (multiDisc && rows.GroupBy(fileOf, StringComparer.OrdinalIgnoreCase).Any(group => group.Count() > 1))
+            throw new InvalidOperationException("Two disc folders hold files with the same name, which a test case cannot tell apart.");
+
+        File.WriteAllText(Path.Combine(folder, "listing.txt"), lastListing ?? "");
+
+        var clips = new List<string> {
+            "# " + movie.Text.Trim() + ". Saved by Rip Sort Dev on " + DateTime.Now.ToString("yyyy-MM-dd") + ".",
+            "# Lengths as Windows reports them." + (multiDisc ? " The third column is the disc folder's load order." : "")
+        };
+        clips.AddRange(rows.Select(row => fileOf(row) + "\t" + ((Clip)row.Tag).Duration.ToString(@"hh\:mm\:ss\.fff")
+            + (multiDisc ? "\t" + discOf(row) : "")));
+        File.WriteAllLines(Path.Combine(folder, "clips.txt"), clips);
+
+        var expected = new List<string> {
+            "# The rows as they stood when saved: \"main\" = main feature, \"-\" = skipped or not from the listing.",
+            "# A third column marks names to check: typed by hand, or not exactly as listed."
+        };
+        if (lastListing == null) expected.Add("# No listing was matched in this session, so listing.txt is empty.");
+        if (!string.IsNullOrEmpty(lastPrefer)) expected.Add("prefer\t" + lastPrefer);
+        if (lastRelease != null) expected.Add("release\t" + lastRelease);
+        foreach (var row in rows.OrderBy(row => (string)row.Cells[2].Value == "Main feature" ? 0 : 1))
+        {
+            var clip = (Clip)row.Tag;
+            string value = Convert.ToString(row.Cells[3].Value).Trim();
+            string original = Path.GetFileNameWithoutExtension(clip.Path);
+            string line;
+            if ((string)row.Cells[2].Value == "Main feature") line = "main";
+            else if (IsSkipped(row) || value.Length == 0 || value == original
+                || Regex.IsMatch(value, @"^Disc \d+ - " + Regex.Escape(original) + @"(?: \(\d+\))?$")) line = "-";
+            else if (lastListedNames != null && lastListedNames.Contains(value)) line = value;
+            else
+            {
+                string fragment = Regex.Replace(value, @" - Play All$", "");
+                bool listed = lastListedNames != null && lastListedNames.Any(listedName =>
+                    listedName.IndexOf(fragment, StringComparison.OrdinalIgnoreCase) >= 0);
+                line = listed ? fragment + "\tcheck: named " + value : "-\tcheck: named by hand " + value;
+            }
+            expected.Add(fileOf(row) + "\t" + line);
+        }
+        File.WriteAllLines(Path.Combine(folder, "expected.txt"), expected);
+
+        var before = new List<string> { "# What the automatic pass picked before review. Not read by the eval." };
+        before.AddRange(rows.Select(row => {
+            string auto;
+            return fileOf(row) + "\t" + (lastAutoMatch != null && lastAutoMatch.TryGetValue((Clip)row.Tag, out auto) ? auto : "-");
+        }));
+        File.WriteAllLines(Path.Combine(folder, "before.txt"), before);
+        return folder;
+    }
+
+#endif
     private void MatchExtras()
     {
         if (!grid.EndEdit()) return;
@@ -972,6 +1065,13 @@ internal sealed class Organizer : Form
                         choices[i] = eligible[picked[i]];
                 if (ReviewMatches(dialog, entries, candidates, choices))
                 {
+                    lastListing = input.Text;
+                    lastRelease = releases.Count > 0 && release.SelectedIndex >= 0 ? releases[release.SelectedIndex].Item1 : null;
+                    lastPrefer = prefer.Text.Trim();
+                    lastListedNames = new HashSet<string>(entries.Select(entry => entry.Item3));
+                    lastAutoMatch = new Dictionary<Clip, string>();
+                    for (int i = 0; i < entries.Count; i++)
+                        if (picked[i] >= 0) lastAutoMatch[(Clip)eligible[picked[i]].Tag] = entries[i].Item3;
                     for (int i = 0; i < choices.Length; i++)
                     {
                         if (choices[i] == null) continue;

@@ -70,6 +70,8 @@ To score the matcher against real rips, run:
 
 Each folder in `tests\cases` holds a pasted listing (`listing.txt`), the rip's file names and runtimes (`clips.txt`), and the right answer (`expected.txt`). The report lists every file the automatic pass gets wrong. It measures, so a low score does not fail the build.
 
+To collect a new case, run `.\build.ps1 -Dev` and use `bin\RipSortDev.exe` for the rip. Once the clips are matched and named, **Save test case** (or export, which also saves one) writes a `<movie folder> - test case` folder next to the rip folder, with `listing.txt` (the pasted text), `clips.txt` (the runtimes Windows read), `expected.txt` (the files as you left them) and `before.txt` (what the automatic pass picked). Check the lines `expected.txt` marks `check`, then move the folder into `tests\cases`.
+
 ## Reporting an issue
 
 Include the Rip Sort release, Windows version, and steps to reproduce. If the issue involves matching, a short example with disc numbers and runtimes is enough to start. Check any draft or screenshots for personal paths before attaching them.
