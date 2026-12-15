@@ -1,0 +1,30 @@
+# The rows as they stood when saved: "main" = main feature, "-" = skipped or not from the listing.
+# A third column marks names to check: typed by hand, or not exactly as listed.
+prefer	Denmark, Scandinavia, United Kingdom
+release	R2 Germany - Universal Pictures - 2 Disc Extended Collectors Edition
+C2_t08.mkv	main
+D1_t07.mkv	main
+D1_t09.mkv	Fallen Empire - Making American Gangster Documentary - Play All
+B1_t03.mkv	Case Files Featurettes - Play All
+D2_t10.mkv	Fallen Empire - Making American Gangster Documentary - Tru Blu - The Real Story
+D4_t12.mkv	Fallen Empire - Making American Gangster Documentary - Crime War - Production
+D6_t08.mkv	Fallen Empire - Making American Gangster Documentary - Rhythm of the Street - Sound, Music and Editing
+D3_t11.mkv	Fallen Empire - Making American Gangster Documentary - Killer Threads - Costumes
+B3_t01.mkv	Case Files Featurettes - Heroin Test Show & Tell
+D5_t07.mkv	Fallen Empire - Making American Gangster Documentary - Into the Arena - Ali Vs. Frazier
+B2_t00.mkv	Case Files Featurettes - Script Meeting
+B4_t02.mkv	Case Files Featurettes - Setting Up the Takedown
+C1_t06.mkv	Deleted Scenes - Play All
+C3_t05.mkv	Deleted Scenes - Frank and Eva's Wedding
+C2_t04.mkv	Deleted Scenes - Alternate Opening
+D2_t06.mkv	-
+D1_t05.mkv	-
+A5_t04.mkv	-
+A3_t02.mkv	-
+A1_t15.mkv	-
+B1_t01.mkv	-
+E2_t13.mkv	-
+A4_t03.mkv	-
+E12_t14.mkv	-
+D1_t00.mkv	-
+D1_t16.mkv	-

@@ -1,0 +1,37 @@
+# The rows as they stood when saved: "main" = main feature, "-" = skipped or not from the listing.
+# A third column marks names to check: typed by hand, or not exactly as listed.
+prefer	Denmark, Scandinavia, United Kingdom
+release	R2 United Kingdom - Columbia Tristar Home Entertainment [2004 Release] - 3-Disc Special Edition
+Black Hawk Down (Special Edition)-A4_t00.mkv	main
+Black Hawk Down (Special Edition) Bonus Disc _ 1-A1_t17.mkv	The Essence of Combat - Making Black Hawk Down 2001 documentary - Battlefield - Morocco
+Black Hawk Down (Special Edition) Bonus Disc _ 1-A1_t16.mkv	The Essence of Combat - Making Black Hawk Down 2001 documentary - Crash Course - Military Orientation
+Black Hawk Down (Special Edition) Bonus Disc _ 1-A1_t20.mkv	The Essence of Combat - Making Black Hawk Down 2001 documentary - After Action Report - Final Thoughts
+Black Hawk Down (Special Edition) Bonus Disc _ 1-A1_t15.mkv	The Essence of Combat - Making Black Hawk Down 2001 documentary - Getting it Right - Story and Character
+Black Hawk Down (Special Edition) Bonus Disc _ 1-A1_t19.mkv	The Essence of Combat - Making Black Hawk Down 2001 documentary - Digital Warriors - Visual Effects
+Black Hawk Down (Special Edition) Bonus Disc _ 1-A1_t18.mkv	The Essence of Combat - Making Black Hawk Down 2001 documentary - Hymn to the Fallen - Film Score
+Black Hawk Down (Special Edition) Bonus Disc _ 1-B1_t08.mkv	Image and Design - Designing Mogadishu 2001 featurette
+Black Hawk Down (Special Edition) Bonus Disc _ 1-K6_t09.mkv	Storyboards - Storyboards
+Black Hawk Down (Special Edition) Bonus Disc _ 1-L6_t11.mkv	Ridleygrams - Ridleygrams
+Black Hawk Down (Special Edition) Bonus Disc _ 1-I9_t06.mkv	Deleted and Alternate Scenes (with optional audio commentary by Ridley Scott) - Taking Stock
+Black Hawk Down (Special Edition) Bonus Disc _ 1-B5_t13.mkv	Ridleygrams - Jerry Bruckheimer's Photo Album 2001 featurette
+Black Hawk Down (Special Edition) Bonus Disc _ 1-M1_t14.mkv	-
+Black Hawk Down (Special Edition) Bonus Disc _ 1-C9_t00.mkv	Deleted and Alternate Scenes (with optional audio commentary by Ridley Scott) - Narrated Opening
+Black Hawk Down (Special Edition) Bonus Disc _ 1-F9_t03.mkv	Deleted and Alternate Scenes (with optional audio commentary by Ridley Scott) - SNAFU
+Black Hawk Down (Special Edition) Bonus Disc _ 1-J9_t07.mkv	Deleted and Alternate Scenes (with optional audio commentary by Ridley Scott) - Alternate Ending
+Black Hawk Down (Special Edition) Bonus Disc _ 1-A1_t21.mkv	-
+Black Hawk Down (Special Edition) Bonus Disc _ 1-H9_t05.mkv	Deleted and Alternate Scenes (with optional audio commentary by Ridley Scott) - Night Moves
+Black Hawk Down (Special Edition) Bonus Disc _ 1-D9_t01.mkv	Deleted and Alternate Scenes (with optional audio commentary by Ridley Scott) - Downtime
+Black Hawk Down (Special Edition) Bonus Disc _ 1-G9_t04.mkv	Deleted and Alternate Scenes (with optional audio commentary by Ridley Scott) - Triage & O.R
+Black Hawk Down (Special Edition) Bonus Disc _ 1-E9_t02.mkv	Deleted and Alternate Scenes (with optional audio commentary by Ridley Scott) - Ping Pong Injury
+Black Hawk Down (Special Edition) Bonus Disc _ 2-A1_t00.mkv	Historical Archive - The True Story of Black Hawk Down 2002 documentary
+Black Hawk Down (Special Edition) Bonus Disc _ 2-A2_t02.mkv	Historical Archive - Frontline - Ambush in Mogadishu 2001 TV episode
+Black Hawk Down (Special Edition) Bonus Disc _ 2-C1_t05.mkv	Q&A Forums - American Cinematheque - Hollywood, CA 25 February 2002
+Black Hawk Down (Special Edition) Bonus Disc _ 2-C1_t04.mkv	Q&A Forums - Motion Picture Editor's Guild - Beverly Hills, CA 10 January 2002
+Black Hawk Down (Special Edition) Bonus Disc _ 2-C1_t03.mkv	Q&A Forums - British Academy of Film and Television Arts - London England 14 December 2001
+Black Hawk Down (Special Edition) Bonus Disc _ 2-B11_t06.mkv	Target Building Insertion - 2001 multiangle featurette with optional audio commentary by Terry Needham
+Black Hawk Down (Special Edition) Bonus Disc _ 2-D3_t13.mkv	Trailers - Gortoz A Ran - J'Attends music video by Lisa Gerrard and Denez Prigent
+Black Hawk Down (Special Edition) Bonus Disc _ 2-E1_t15.mkv	Trailers - Black Hawk Down
+Black Hawk Down (Special Edition) Bonus Disc _ 2-E3_t17.mkv	Trailers - Men in Black II
+Black Hawk Down (Special Edition) Bonus Disc _ 2-E2_t16.mkv	Trailers - Spider-Man
+Black Hawk Down (Special Edition) Bonus Disc _ 2-A1_t01.mkv	-
+Black Hawk Down (Special Edition) Bonus Disc _ 2-D3_t14.mkv	Soundtrack Promo
