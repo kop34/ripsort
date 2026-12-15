@@ -858,6 +858,10 @@ internal sealed class Organizer : Form
             if (!Confirm(clips, ref root, out plan)) return;
 #if DEV
             string caseFolder = SaveTestCase();
+            // What the export actually writes, after any last edits in Review export. Not read by the eval.
+            File.WriteAllLines(Path.Combine(caseFolder, "export.txt"),
+                new[] { "# The final export: source file, tab, destination under the export folder. Not read by the eval." }
+                .Concat(plan.Files.Select(file => Path.GetFileName(file.Key) + "\t" + file.Value.Substring(root.Length).TrimStart('\\'))));
 #endif
             Directory.CreateDirectory(Path.GetDirectoryName(ExportPreference));
             File.WriteAllText(ExportPreference, root);
@@ -1607,8 +1611,8 @@ Trailer (2:00)";
     }
 
     /// <summary>
-    /// Automatic matching pass. An entry gets a clip when it is the only clip left within two seconds and fits no
-    /// other open entry, or when a listed group lines up with exactly one run of consecutive MakeMKV title numbers.
+    /// Automatic matching pass. An entry gets a clip when it is the only clip left within two seconds (or 1.5 seconds
+    /// closer than any other) and fits no other open entry, or when a listed group lines up with exactly one run of consecutive MakeMKV title numbers.
     /// Repeats until nothing changes, since each match removes a clip from the other entries' candidates.
     /// Returns the clip index per entry, or -1.
     /// </summary>
@@ -1637,8 +1641,12 @@ Trailer (2:00)";
             var openLists = Enumerable.Range(0, entries.Count).Select(entry => picked[entry] >= 0 ? new List<int>() : open(entry)).ToList();
             for (int i = 0; i < entries.Count; i++)
             {
-                if (openLists[i].Count != 1) continue;
-                int clip = openLists[i][0];
+                if (openLists[i].Count == 0) continue;
+                // Several clips fit: take the closest when every other is at least 1.5 seconds farther off.
+                var byDistance = openLists[i].OrderBy(c => Math.Abs(clipSeconds[c] - entries[i].Item2)).ToList();
+                if (byDistance.Count > 1 && Math.Abs(clipSeconds[byDistance[1]] - entries[i].Item2) <
+                        Math.Abs(clipSeconds[byDistance[0]] - entries[i].Item2) + 1.5) continue;
+                int clip = byDistance[0];
                 // A clip that fits several entries goes to one that is at least two seconds closer than the rest.
                 double distance = Math.Abs(clipSeconds[clip] - entries[i].Item2);
                 if (taken.Contains(clip) || sparse.Contains(i) || Enumerable.Range(0, entries.Count).Any(other => other != i &&
