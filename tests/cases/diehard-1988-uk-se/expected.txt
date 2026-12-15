@@ -1,0 +1,41 @@
+# The rows as they stood when saved: "main" = main feature, "-" = skipped or not from the listing.
+# A third column marks names to check: typed by hand, or not exactly as listed.
+prefer	Denmark, Scandinavia, United Kingdom
+release	R2 United Kingdom - Twentieth Century Fox Home Entertainment - Special Edition
+C1_t01.mkv	main
+B4_t00.mkv	main
+A1_t02.mkv	-
+J1_t02.mkv	Interactive Slide Show
+Z1_t38.mkv	From The Vault - 'The Newscasts'
+EB2_t00.mkv	Ad Campaign - 'Making-Of' featurette
+X1_t40.mkv	From The Vault - The Vault (2 Audio Options)
+T1_t03.mkv	-
+BB4_t01.mkv	The Cutting Room - Why Letterbox featurette
+Y1_t39.mkv	From The Vault - Turning Off The Power
+FB2_t26.mkv	Ad Campaign - Trailer B
+O1_t19.mkv	-
+FB1_t25.mkv	Ad Campaign - Trailer A
+GB7_t10.mkv	-
+CB2_t32.mkv	The Cutting Room - Scene 167
+P1_t20.mkv	-
+Q1_t21.mkv	-
+N1_t18.mkv	-
+V1_t24.mkv	-
+CB3_t35.mkv	The Cutting Room - Scene 167A
+PB7_t12.mkv	-
+FB3_t27.mkv	-
+R1_t22.mkv	-
+A1_t04.mkv	-
+OB1_t09.mkv	-
+AC7_t17.mkv	-
+DC1_t16.mkv	-
+OB1_t08.mkv	-
+CB1_t28.mkv	-
+U1_t23.mkv	-
+LB1_t05.mkv	-
+LB2_t06.mkv	-
+LB3_t07.mkv	-
+AC1_t13.mkv	-
+AC2_t14.mkv	-
+AC3_t15.mkv	-
+ZB1_t11.mkv	-
