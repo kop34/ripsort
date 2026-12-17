@@ -4,7 +4,7 @@ Rip Sort is a portable Windows app that organizes DVD rips you already have. It 
 
 ## Download and run
 
-Download `RipSort.exe` from this repository's Releases page and run it on Windows. The app uses Windows Forms on .NET Framework. Install VLC in its standard Windows location if you want clip previews.
+Download `RipSort.exe` from this repository's Releases page and run it on Windows. The app uses Windows Forms on .NET 10 and includes the runtime, so nothing else needs installing. Install VLC in its standard Windows location if you want clip previews.
 
 1. Open a folder containing MKVs. Use **Add disc folder** to add the rest of a set in disc order.
 2. Enter the movie folder name and mark each cut as **Main feature**. For multiple cuts, enter a unique label for each in **Extra name / version label**.
@@ -54,13 +54,13 @@ A full pass through Rip Sort, using the MKVs from a single-disc rip and that dis
 
 ## Build from source
 
-On Windows, open PowerShell in this folder and run:
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/download), then open PowerShell in this folder on Windows and run:
 
 ```powershell
 .\build.ps1 -Test
 ```
 
-The script uses the Windows .NET Framework C# compiler and writes `bin\RipSort.exe`. The self-test exercises the export layout, multiple versions, and conflict detection using temporary sample files.
+The script publishes `RipSort.csproj` as a single self-contained `bin\RipSort.exe` (about 50 MB). The self-test exercises the export layout, multiple versions, and conflict detection using temporary sample files.
 
 To score the matcher against real rips, run:
 

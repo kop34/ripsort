@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Flavor: App (RipSort.exe), Eval (console RipSortEval.exe) or Dev (RipSortDev.exe, saves test cases). -->
+  <PropertyGroup>
+    <Flavor Condition="'$(Flavor)' == ''">App</Flavor>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>RipSort</AssemblyName>
+    <AssemblyTitle>Rip Sort</AssemblyTitle>
+    <Product>Rip Sort</Product>
+    <DebugType>embedded</DebugType>
+    <ApplicationIcon>assets\DiscLogo.ico</ApplicationIcon>
+    <!-- Keep build output out of bin\, which holds only the published exes. -->
+    <IntermediateOutputPath>obj\$(Flavor)\</IntermediateOutputPath>
+    <OutputPath>obj\$(Flavor)\build\</OutputPath>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Flavor)' == 'Eval'">
+    <OutputType>Exe</OutputType>
+    <AssemblyName>RipSortEval</AssemblyName>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Flavor)' == 'Dev'">
+    <AssemblyName>RipSortDev</AssemblyName>
+    <DefineConstants>$(DefineConstants);DEV</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="RipSort.cs" />
+    <EmbeddedResource Include="assets\DiscLogoSmall.png" LogicalName="DiscLogo" />
+  </ItemGroup>
+
+</Project>

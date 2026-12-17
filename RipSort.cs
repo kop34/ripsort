@@ -10,9 +10,6 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using System.Xml.Linq;
 
-[assembly: System.Reflection.AssemblyTitle("Rip Sort")]
-[assembly: System.Reflection.AssemblyProduct("Rip Sort")]
-
 internal static class Program
 {
     [STAThread]
