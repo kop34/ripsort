@@ -1,0 +1,14 @@
+# The rows as they stood when saved: "main" = main feature, "-" = skipped or not from the listing.
+# A third column marks names to check: typed by hand, or not exactly as listed.
+prefer	Denmark, Scandinavia, United Kingdom
+release	R2 Germany - Warner Home Video
+C1_t00.mkv	main
+B2_t05.mkv	Guy's Town 2008 featurette
+B3_t02.mkv	Will You Put the Cigarette Out deleted scene
+C5_t04.mkv	Startup trailers - Body of Lies
+C8_t06.mkv	-
+C13_t07.mkv	-
+C5_t08.mkv	-
+C9_t09.mkv	-
+C7_t03.mkv	Startup trailers - Blu-ray promo
+A1_t01.mkv	-

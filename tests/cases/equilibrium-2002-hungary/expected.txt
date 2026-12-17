@@ -1,0 +1,15 @@
+# The rows as they stood when saved: "main" = main feature, "-" = skipped or not from the listing.
+# A third column marks names to check: typed by hand, or not exactly as listed.
+prefer	Denmark, Scandinavia, United Kingdom
+release	R2 Hungary - IPH
+A1_t01.mkv	main
+B3_t04.mkv	B-Roll footage
+B1_t03.mkv	Theatrical Trailer
+E1_t02.mkv	-	check: named by hand Jump to Fight
+C2_t10.mkv	-
+D1_t05.mkv	-	check: named by hand Teaser
+D2_t06.mkv	-
+D3_t07.mkv	-
+D4_t08.mkv	-
+D5_t09.mkv	-
+A1_t00.mkv	-

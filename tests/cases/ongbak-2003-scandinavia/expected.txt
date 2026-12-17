@@ -1,0 +1,11 @@
+# The rows as they stood when saved: "main" = main feature, "-" = skipped or not from the listing.
+# A third column marks names to check: typed by hand, or not exactly as listed.
+prefer	Denmark, Scandinavia, United Kingdom
+release	R2 Scandinavia - Universal/Asian Vision
+C1_t04.mkv	main
+D3_t06.mkv	Bonus trailer for Taegukgi
+D2_t05.mkv	Asian Vision trailer
+B1_t03.mkv	-
+B1_t02.mkv	-
+A1_t00.mkv	-
+A1_t01.mkv	-
