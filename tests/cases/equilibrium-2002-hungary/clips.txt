@@ -1,0 +1,13 @@
+# Equilibrium (2002). Saved by Rip Sort Dev on 2026-12-17.
+# Lengths as Windows reports them.
+A1_t01.mkv	01:42:25.000
+B3_t04.mkv	00:04:25.600
+B1_t03.mkv	00:01:32.520
+E1_t02.mkv	00:01:25.240
+C2_t10.mkv	00:00:30.080
+D1_t05.mkv	00:00:20.400
+D2_t06.mkv	00:00:20.400
+D3_t07.mkv	00:00:20.400
+D4_t08.mkv	00:00:20.400
+D5_t09.mkv	00:00:20.400
+A1_t00.mkv	00:00:15.000

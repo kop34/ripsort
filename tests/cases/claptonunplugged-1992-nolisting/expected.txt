@@ -1,0 +1,5 @@
+# The rows as they stood when saved: "main" = main feature, "-" = skipped or not from the listing.
+# A third column marks names to check: typed by hand, or not exactly as listed.
+# No listing was matched in this session, so listing.txt is empty.
+B5_t00.mkv	main
+A1_t01.mkv	-
