@@ -60,7 +60,7 @@ Install the [.NET 10 SDK](https://dotnet.microsoft.com/download), then open Powe
 .\build.ps1 -Test
 ```
 
-The script publishes `RipSort.csproj` as a single self-contained `bin\RipSort.exe` (about 50 MB). The self-test exercises the export layout, multiple versions, and conflict detection using temporary sample files.
+The script publishes `RipSort.csproj` as a single self-contained `bin\RipSort.exe` (about 50 MB). The code is in three projects: `Core` holds matching, naming, export and drafts with no UI, `RipSort.cs` is the Windows app, and `Check` is a console app that runs the self-test and eval against `Core`. The self-test exercises the export layout, multiple versions, and conflict detection using temporary sample files.
 
 To score the matcher against real rips, run:
 
