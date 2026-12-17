@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Flavor: App (RipSort.exe), Eval (console RipSortEval.exe) or Dev (RipSortDev.exe, saves test cases). -->
+  <!-- The Windows app. Flavor: App (RipSort.exe) or Dev (RipSortDev.exe, saves test cases). -->
   <PropertyGroup>
     <Flavor Condition="'$(Flavor)' == ''">App</Flavor>
     <OutputType>WinExe</OutputType>
@@ -8,7 +8,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!-- Core and Check are separate projects below this folder; list this project's files by hand. -->
+    <EnableDefaultItems>false</EnableDefaultItems>
     <AssemblyName>RipSort</AssemblyName>
     <AssemblyTitle>Rip Sort</AssemblyTitle>
     <Product>Rip Sort</Product>
@@ -19,11 +20,6 @@
     <OutputPath>obj\$(Flavor)\build\</OutputPath>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(Flavor)' == 'Eval'">
-    <OutputType>Exe</OutputType>
-    <AssemblyName>RipSortEval</AssemblyName>
-  </PropertyGroup>
-
   <PropertyGroup Condition="'$(Flavor)' == 'Dev'">
     <AssemblyName>RipSortDev</AssemblyName>
     <DefineConstants>$(DefineConstants);DEV</DefineConstants>
@@ -32,6 +28,7 @@
   <ItemGroup>
     <Compile Include="RipSort.cs" />
     <EmbeddedResource Include="assets\DiscLogoSmall.png" LogicalName="DiscLogo" />
+    <ProjectReference Include="Core\RipSort.Core.csproj" />
   </ItemGroup>
 
 </Project>
