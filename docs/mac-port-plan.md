@@ -22,7 +22,7 @@ You also don't need to own a Mac to build it. GitHub Actions provides free macOS
 
 ## What ties the app to Windows today
 
-All of the code lives in `RipSort.cs` (about 1,700 lines), compiled by `build.ps1` with the old .NET Framework `csc.exe`.
+All of the code lives in `RipSort.cs` (about 1,700 lines), built by `build.ps1` from `RipSort.csproj` on .NET 10 (`net10.0-windows`).
 
 | Area | Where | Mac problem | Replacement |
 |---|---|---|---|
@@ -52,7 +52,7 @@ Alternatives considered:
 
 Each phase ships on its own, and the Windows app keeps working throughout.
 
-1. **Move to .NET 10 (first half of issue #2).** Add a `RipSort.csproj` targeting `net10.0-windows` with `UseWindowsForms`, replacing the `csc.exe` call in `build.ps1`. Same app, modern runtime, published as a self-contained single-file `RipSort.exe`. Note: this changes the download from "runs on any Windows with .NET Framework" to a larger self-contained exe.
+1. **Done: move to .NET 10 (first half of issue #2).** Add a `RipSort.csproj` targeting `net10.0-windows` with `UseWindowsForms`, replacing the `csc.exe` call in `build.ps1`. Same app, modern runtime, published as a self-contained single-file `RipSort.exe`. Note: this changes the download from "runs on any Windows with .NET Framework" to a larger self-contained exe.
 2. **Extract the core.** Create a `RipSort.Core` library (`net10.0`, no UI) holding `Clip`, `ExportPlan`, listing parsing (`SplitReleases`), runtime matching, compilation detection, naming and validation, and draft serialization. Rewrite the row-based matcher methods to work on clip lists and return proposals that the UI then shows. Move `--self-test` and `--eval` into a console or test project on `net10.0`, so they run on macOS and Linux CI straight away. The existing `tests/cases` eval score is the safety net: it should not drop during the refactor.
 3. **Platform services.** Add the MKV duration reader, `DriveInfo` free space, a VLC locator per OS, a per-OS default destination and the fixed file name rules. All of these sit in Core or behind small interfaces, with unit tests. Tests for the duration reader can use a tiny MKV fixture.
 4. **Avalonia UI.** Port the main window (the clip grid, toolbar, Space-to-play shortcut and status bar) and the seven dialogs: resume draft, match pasted extras, review runtime matches, review one match / compilation, review remaining, review export and the destination picker. Use Avalonia's storage provider for folder pickers. On Mac, use Cmd for shortcuts and the native menu bar.
@@ -67,5 +67,4 @@ Each phase ships on its own, and the Windows app keeps working throughout.
 
 - Do you or a tester have access to a Mac (Apple Silicon or Intel) for hands-on checks before a release?
 - Is Linux worth listing too? With Avalonia it costs little more.
-- Is it acceptable to drop .NET Framework 4.x and ship a larger self-contained exe on Windows?
 - Should the VLC preview stay VLC-only, or also offer the system default player (`open` on Mac)?
