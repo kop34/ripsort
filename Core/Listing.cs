@@ -24,7 +24,7 @@ public static class Listing
 
     public static string CleanExtraName(string name)
     {
-        foreach (char invalid in Path.GetInvalidFileNameChars())
+        foreach (char invalid in Platform.InvalidNameChars)
             name = name.Replace(invalid.ToString(), invalid == ':' ? " -" : "");
         return name.Trim().TrimEnd('.');
     }
