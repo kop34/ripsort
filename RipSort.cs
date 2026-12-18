@@ -24,7 +24,6 @@ internal static class Program
 
 internal sealed class Organizer : Form
 {
-    private const string DefaultRipFolder = @"C:\video";
     private static readonly Color Canvas = Color.FromArgb(16, 17, 19);
     private static readonly Color Surface = Color.FromArgb(32, 33, 36);
     private static readonly Color Border = Color.FromArgb(57, 58, 61);
@@ -56,11 +55,7 @@ internal sealed class Organizer : Form
     private readonly HashSet<string> discFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private readonly Button export = new Button { Text = "Review and export", AutoSize = true, Enabled = false };
     private readonly FlowLayoutPanel playback = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-    private readonly string vlc = new[] {
-        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
-    }.Where(folder => !string.IsNullOrEmpty(folder))
-     .Select(folder => Path.Combine(folder, "VideoLAN", "VLC", "vlc.exe")).FirstOrDefault(File.Exists);
+    private readonly string vlc = Platform.FindVlc();
     private string sourceFolder;
     private bool busy;
     private readonly string draftPath;
@@ -481,7 +476,7 @@ internal sealed class Organizer : Form
 
     private void OpenFolder(bool append)
     {
-        string startingFolder = Directory.Exists(sourceFolder) ? sourceFolder : DefaultRipFolder;
+        string startingFolder = Directory.Exists(sourceFolder) ? sourceFolder : Platform.DefaultFolder;
         if (append) startingFolder = Path.GetDirectoryName(startingFolder) ?? startingFolder;
         string picked = FolderPicker.Pick(this, append ? "Add a disc folder containing MakeMKV rips"
             : "Select a folder containing MakeMKV rips", startingFolder, false);
@@ -493,7 +488,7 @@ internal sealed class Organizer : Form
                 throw new IOException("This disc folder is already loaded.");
             var paths = Directory.GetFiles(folder).Where(path => string.Equals(Path.GetExtension(path), ".mkv", StringComparison.OrdinalIgnoreCase)).ToList();
             if (paths.Count == 0) throw new IOException("This folder contains no MKV files.");
-            var clips = ReadClips(folder, paths).OrderByDescending(clip => clip.Duration).ThenBy(clip => clip.Name).ToList();
+            var clips = ReadClips(paths).OrderByDescending(clip => clip.Duration).ThenBy(clip => clip.Name).ToList();
             if (!append)
             {
                 ArchiveDraft();
@@ -529,42 +524,11 @@ internal sealed class Organizer : Form
         catch (Exception error) { ShowError(error); }
     }
 
-    private static IEnumerable<Clip> ReadClips(string folder, List<string> paths)
+    private static IEnumerable<Clip> ReadClips(List<string> paths)
     {
-        var clips = paths.Select(path => new Clip { Path = path, Name = Path.GetFileNameWithoutExtension(path) }).ToList();
-        Type shellType = Type.GetTypeFromProgID("Shell.Application");
-        if (shellType == null) return clips;
-        dynamic shell = null;
-        dynamic directory = null;
-        try
-        {
-            shell = Activator.CreateInstance(shellType);
-            directory = shell.NameSpace(folder);
-            if (directory == null) return clips;
-            foreach (Clip clip in clips)
-            {
-                dynamic item = null;
-                try
-                {
-                    item = directory.ParseName(Path.GetFileName(clip.Path));
-                    if (item == null) continue;
-                    object value = item.ExtendedProperty("System.Media.Duration");
-                    if (value is ulong && (ulong)value <= long.MaxValue)
-                        clip.Duration = TimeSpan.FromTicks((long)(ulong)value);
-                    else if (value is long)
-                        clip.Duration = TimeSpan.FromTicks((long)value);
-                }
-                catch (COMException) { }
-                finally { if (item != null) Marshal.ReleaseComObject(item); }
-            }
-        }
-        catch (COMException) { }
-        finally
-        {
-            if (directory != null) Marshal.ReleaseComObject(directory);
-            if (shell != null) Marshal.ReleaseComObject(shell);
-        }
-        return clips;
+        return paths.Select(path => new Clip {
+            Path = path, Name = Path.GetFileNameWithoutExtension(path), Duration = Mkv.ReadDuration(path)
+        }).ToList();
     }
 
     private void Play(double fraction)
@@ -578,11 +542,7 @@ internal sealed class Organizer : Form
         int seconds = (int)(clip.Duration.TotalSeconds * fraction);
         try
         {
-            string arguments = "--no-one-instance --no-one-instance-when-started-from-file --no-started-from-file" +
-                " --start-time=" + seconds + " \"" + clip.Path + "\"";
-            using (Process.Start(new ProcessStartInfo(vlc, arguments) {
-                UseShellExecute = false
-            })) { }
+            Platform.PlayInVlc(vlc, clip.Path, seconds);
         }
         catch (Exception error) { ShowError(error); }
     }
@@ -604,8 +564,8 @@ internal sealed class Organizer : Form
         }
         try
         {
-            string root = File.Exists(ExportPreference) ? File.ReadAllText(ExportPreference).Trim() : DefaultRipFolder;
-            if (string.IsNullOrWhiteSpace(root)) root = DefaultRipFolder;
+            string root = File.Exists(ExportPreference) ? File.ReadAllText(ExportPreference).Trim() : Platform.DefaultFolder;
+            if (string.IsNullOrWhiteSpace(root)) root = Platform.DefaultFolder;
             ExportPlan plan;
             if (!Confirm(clips, ref root, out plan)) return;
 #if DEV

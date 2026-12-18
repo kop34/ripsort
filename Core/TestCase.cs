@@ -26,7 +26,7 @@ public static class TestCase
     {
         if (clips.Count == 0) throw new InvalidOperationException("Open a rip folder first.");
         movie = movie.Trim();
-        string name = string.Join("", movie.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        string name = string.Join("", movie.Select(c => Platform.InvalidNameChars.Contains(c) ? '_' : c));
         var rows = clips.OrderBy(clip => clip.LoadOrder).ToList();
         // Beside the (first) rip folder, e.g. C:\video\Gladiator next to C:\video\GLADIATOR_D1.
         string rip = Path.GetDirectoryName(rows[0].Path);
@@ -42,7 +42,7 @@ public static class TestCase
 
         var lengths = new List<string> {
             "# " + movie + ". Saved by Rip Sort Dev on " + DateTime.Now.ToString("yyyy-MM-dd") + ".",
-            "# Lengths as Windows reports them." + (multiDisc ? " The third column is the disc folder's load order." : "")
+            "# Lengths read from the MKV files." + (multiDisc ? " The third column is the disc folder's load order." : "")
         };
         lengths.AddRange(rows.Select(clip => fileOf(clip) + "\t" + clip.Duration.ToString(@"hh\:mm\:ss\.fff")
             + (multiDisc ? "\t" + discOf(clip) : "")));

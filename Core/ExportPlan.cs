@@ -41,14 +41,25 @@ public sealed class ExportPlan
         if (directory == null) issues.Add("Destination drive or share is unavailable: " + root);
         else
         {
-            ulong usable, total, free;
-            if (GetDiskFreeSpaceEx(directory.TrimEnd('\\') + "\\", out usable, out total, out free))
-            {
-                available = usable;
-                if (usable < (ulong)bytes) issues.Add("There is insufficient space at the destination.");
-            }
+            available = FreeSpace(directory);
+            if (available < (ulong)bytes) issues.Add("There is insufficient space at the destination.");
         }
         return issues;
+    }
+
+    /// <summary>Space the user can write to at an existing folder, or null when it cannot be read.</summary>
+    private static ulong? FreeSpace(string directory)
+    {
+        // GetDiskFreeSpaceEx also takes \\server\share paths, which DriveInfo does not.
+        if (OperatingSystem.IsWindows())
+        {
+            ulong usable, total, free;
+            return GetDiskFreeSpaceEx(directory.TrimEnd('\\') + "\\", out usable, out total, out free) ? usable : (ulong?)null;
+        }
+        try { return (ulong)new DriveInfo(directory).AvailableFreeSpace; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+        catch (ArgumentException) { return null; }
     }
 
     public ExportPlan(string root, string movie, IEnumerable<Clip> clips)
@@ -101,7 +112,7 @@ public sealed class ExportPlan
         bool device = stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) &&
             "123456789¹²³".Contains(stem[3]);
         if (string.IsNullOrWhiteSpace(name) || name.EndsWith(".") ||
-            name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || reserved.Contains(stem) || device)
+            name.IndexOfAny(Platform.InvalidNameChars) >= 0 || reserved.Contains(stem) || device)
             throw new InvalidOperationException("Enter a valid Windows file or folder name.\n\n" + name);
     }
 

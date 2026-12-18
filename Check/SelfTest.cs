@@ -13,6 +13,37 @@ internal static class SelfTest
         DiscHeadings();
         Releases();
         PlayAllProposal();
+        MkvDuration();
+        NameRules();
+    }
+
+    private static void MkvDuration()
+    {
+        // ID bytes, then a one-byte size (under 127 bytes of data), then the data.
+        Func<string, byte[], byte[]> element = (id, data) => Convert.FromHexString(id)
+            .Concat(new[] { (byte)(0x80 | data.Length) }).Concat(data).ToArray();
+        Func<double, byte[]> bigEndian = value => BitConverter.GetBytes(value).Reverse().ToArray();
+        var info = element("1549A966", element("5741", System.Text.Encoding.ASCII.GetBytes("Rip Sort self-test"))
+            .Concat(element("2AD7B1", Convert.FromHexString("0F4240")))   // 1,000,000 ns per unit
+            .Concat(element("4489", bigEndian(226048))).ToArray());     // 226,048 ms
+        var file = element("1A45DFA3", element("4282", System.Text.Encoding.ASCII.GetBytes("matroska")))
+            .Concat(Convert.FromHexString("1853806701FFFFFFFFFFFFFF"))      // segment of unknown size
+            .Concat(element("114D9B74", new byte[10]))                       // seek head, skipped
+            .Concat(info)
+            .Concat(element("1F43B675", new byte[4])).ToArray();
+        if (Mkv.ReadDuration(new MemoryStream(file)) != TimeSpan.FromMilliseconds(226048))
+            throw new Exception("The MKV duration was not read from the segment info.");
+        if (Mkv.ReadDuration(new MemoryStream(new byte[64])) != TimeSpan.Zero)
+            throw new Exception("A file that is not Matroska did not report zero.");
+    }
+
+    private static void NameRules()
+    {
+        if (OperatingSystem.IsWindows() &&
+            !Platform.InvalidNameChars.OrderBy(c => c).SequenceEqual(Path.GetInvalidFileNameChars().OrderBy(c => c)))
+            throw new Exception("The file name rules no longer match Windows.");
+        if (CleanExtraName("Into the Arena: Ali vs. Frazier?") != "Into the Arena - Ali vs. Frazier")
+            throw new Exception("An extra name was not cleaned for Windows.");
     }
 
     private static void Export()
