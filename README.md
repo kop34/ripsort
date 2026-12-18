@@ -6,6 +6,8 @@ Rip Sort is a portable Windows app that organizes DVD rips you already have. It 
 
 Download `RipSort.exe` from this repository's Releases page and run it on Windows. The app uses Windows Forms on .NET 10 and includes the runtime, so nothing else needs installing. Install VLC in its standard Windows location if you want clip previews.
 
+**On a Mac (preview):** download `RipSort-mac-apple-silicon.zip` (M1 and later) or `RipSort-mac-intel.zip`, unzip it and move `RipSort.app` to Applications. The app is not notarized by Apple, so the first time you open it macOS says it cannot check it for malicious software. Choose **Done**, then open **System Settings → Privacy & Security**, scroll to the message about Rip Sort and choose **Open Anyway**. On older macOS versions, right-click the app and choose **Open** instead. You only need to do this once. For clip previews, install VLC in Applications. The default destination on a Mac is `~/Movies`.
+
 1. Open a folder containing MKVs. Use **Add disc folder** to add the rest of a set in disc order.
 2. Enter the movie folder name and mark each cut as **Main feature**. For multiple cuts, enter a unique label for each in **Extra name / version label**.
 3. Name and categorize the extras. **Match pasted extras** accepts a text listing with runtimes and works offline. Use **Auto-categorize** to assign categories from recognizable names.
@@ -70,7 +72,7 @@ To score the matcher against real rips, run:
 
 Each folder in `tests\cases` holds a pasted listing (`listing.txt`), the rip's file names and runtimes (`clips.txt`), and the right answer (`expected.txt`). The report lists every file the automatic pass gets wrong. It measures, so a low score does not fail the build.
 
-The Avalonia app, which also runs on macOS, builds with `.\build.ps1 -Desktop` into `bin\desktop\RipSort.exe`. It is a preview until the Mac packaging is done; see `docs/mac-port-plan.md`.
+The Avalonia app, which also runs on macOS, builds with `.\build.ps1 -Desktop` into `bin\desktop\RipSort.exe`. The Mac `RipSort.app` is built by GitHub Actions (`.github/workflows/build.yml`, using `packaging/macos/bundle.sh`), which also runs the self-test and eval on Windows and macOS for every push and pull request. Pushing a `v*` tag collects the Windows exe and both Mac zips into a draft release.
 
 To collect a new case, run `.\build.ps1 -Dev` and use `bin\RipSortDev.exe` for the rip. Once the clips are matched and named, **Save test case** (or export, which also saves one) writes a `<movie folder> - test case` folder next to the rip folder, with `listing.txt` (the pasted text), `clips.txt` (the runtimes read from the MKVs), `expected.txt` (the files as you left them) and `before.txt` (what the automatic pass picked). Check the lines `expected.txt` marks `check`, then move the folder into `tests\cases`.
 
