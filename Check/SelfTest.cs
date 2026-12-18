@@ -221,8 +221,8 @@ Trailer (2:00)";
         MatchGuide.GuideRemaining(clips, match, choices, proposal => {
             proposals.Add(proposal);
             proposal.Candidates[0].Name = proposal.SuggestedName;
-            return Review.Apply;
-        });
+            return System.Threading.Tasks.Task.FromResult(Review.Apply);
+        }).GetAwaiter().GetResult();
         if (proposals.Count != 1 || proposals[0].Title != "Possible Play All compilation" ||
             proposals[0].Candidates.Count != 1 || clips[3].Name != "Deleted Scenes - Play All" ||
             !clips.Take(3).All(clip => clip.Skipped) || clips[3].Skipped || clips[0].Name != "Deleted Scenes - Car Park")
