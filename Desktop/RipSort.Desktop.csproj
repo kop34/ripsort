@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Avalonia app: the same Rip Sort on macOS, Windows and Linux. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>RipSort</AssemblyName>
+    <AssemblyTitle>Rip Sort</AssemblyTitle>
+    <Product>Rip Sort</Product>
+    <DebugType>embedded</DebugType>
+    <ApplicationIcon>..\assets\DiscLogo.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
+    <EmbeddedResource Include="..\assets\DiscLogoSmall.png" LogicalName="DiscLogo" />
+    <ProjectReference Include="..\Core\RipSort.Core.csproj" />
+  </ItemGroup>
+
+</Project>

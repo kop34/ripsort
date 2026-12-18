@@ -716,10 +716,11 @@ internal sealed class Organizer : Form
                     for (int i = 0; i < entries.Count; i++)
                         if (match.Picked[i] >= 0) lastMatch.AutoMatch[eligible[match.Picked[i]]] = entries[i].Item3;
                     MatchGuide.ApplyChoices(match, choices);
+                    // Each review is a modal dialog, so every task is already complete and this runs synchronously.
                     MatchGuide.GuideRemaining(GridClips(), match, choices, proposal => {
                         ShowClips();
-                        return ReviewOneMatch(dialog, proposal);
-                    });
+                        return Task.FromResult(ReviewOneMatch(dialog, proposal));
+                    }).GetAwaiter().GetResult();
                     ShowClips();
                     status.Text = "Match review complete. Review your selections before exporting.";
                     dialog.Close();

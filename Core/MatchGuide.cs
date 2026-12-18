@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 
 public enum Review { Apply, Leave, Stop }
 
@@ -53,7 +54,7 @@ public static class MatchGuide
     /// display order. review shows a proposal and, on Apply, names the chosen candidate; the clips that a combined file
     /// or compilation stands in for are then marked Skipped here. Stop ends the review.
     /// </summary>
-    public static void GuideRemaining(IList<Clip> clips, MatchResult match, Clip[] choices, Func<Proposal, Review> review)
+    public static async Task GuideRemaining(IList<Clip> clips, MatchResult match, Clip[] choices, Func<Proposal, Task<Review>> review)
     {
         var entries = match.Entries;
         Func<int, List<Clip>> onDisc = disc => clips.Where(clip => clip.Disc == disc && clip.Seconds > 0).ToList();
@@ -89,7 +90,7 @@ public static class MatchGuide
                     ? "No standalone files could be identified confidently. Choosing the combined file will skip zero clips."
                     : "These standalone clips will be marked Skip:" + Environment.NewLine +
                         string.Join(Environment.NewLine, covered.Select(Describe)));
-            var decision = review(new Proposal {
+            var decision = await review(new Proposal {
                 Title = "Possible video with introduction", Details = details,
                 SuggestedName = entry.Item3 + " (with introduction)", Expected = combined, Candidates = candidates,
                 Compilation = true,
@@ -117,7 +118,7 @@ public static class MatchGuide
             string details = "Disc " + disc + " · Individual clips total " + Listing.DisplayRuntime(combined) +
                 ". If you use the compilation, these clips will be marked Skip:" + Environment.NewLine +
                 string.Join(Environment.NewLine, members.Select(Describe));
-            var decision = review(new Proposal {
+            var decision = await review(new Proposal {
                 Title = "Possible Play All compilation", Details = details,
                 SuggestedName = Listing.CleanExtraName(group.Key.Item2 + " - Play All"), Expected = combined,
                 Candidates = candidates, Compilation = true
@@ -142,7 +143,7 @@ public static class MatchGuide
             if (candidates.Count == 0) continue;
             string details = "Disc " + entry.Item1 + " · Listed runtime " + Listing.DisplayRuntime(entry.Item2) +
                 Environment.NewLine + entry.Item3;
-            if (review(new Proposal {
+            if (await review(new Proposal {
                     Title = "Review remaining matches", Details = details, SuggestedName = entry.Item3,
                     Expected = entry.Item2, Candidates = candidates
                 }) == Review.Stop) return;

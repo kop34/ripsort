@@ -70,6 +70,8 @@ To score the matcher against real rips, run:
 
 Each folder in `tests\cases` holds a pasted listing (`listing.txt`), the rip's file names and runtimes (`clips.txt`), and the right answer (`expected.txt`). The report lists every file the automatic pass gets wrong. It measures, so a low score does not fail the build.
 
+The Avalonia app, which also runs on macOS, builds with `.\build.ps1 -Desktop` into `bin\desktop\RipSort.exe`. It is a preview until the Mac packaging is done; see `docs/mac-port-plan.md`.
+
 To collect a new case, run `.\build.ps1 -Dev` and use `bin\RipSortDev.exe` for the rip. Once the clips are matched and named, **Save test case** (or export, which also saves one) writes a `<movie folder> - test case` folder next to the rip folder, with `listing.txt` (the pasted text), `clips.txt` (the runtimes read from the MKVs), `expected.txt` (the files as you left them) and `before.txt` (what the automatic pass picked). Check the lines `expected.txt` marks `check`, then move the folder into `tests\cases`.
 
 ## Reporting an issue
