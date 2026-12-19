@@ -13,6 +13,16 @@ Download `RipSort.exe` from this repository's Releases page and run it on Window
 3. Name and categorize the extras. **Match pasted extras** accepts a text listing with runtimes and works offline. Use **Auto-categorize** to assign categories from recognizable names.
 4. Select **Review and export** to check paths, file sizes, and conflicts. The default destination is `C:\video`. Use **Change destination** to choose a different folder. Rip Sort copies the selected files and keeps the originals.
 
+## Quick tour
+
+A one-disc rip, from opening the folder to a Jellyfin-ready movie folder. The films, studio and disc database are made up.
+
+![Opening a one-disc rip, matching a pasted extras listing, previewing a clip in VLC and exporting](docs/tutorial/one-disc.gif)
+
+A two-disc set with a theatrical and an extended cut:
+
+![Adding a second disc, matching both discs from one listing and exporting two versions](docs/tutorial/two-discs.gif)
+
 ## Example listing
 
 Paste the extras section for the specific edition you ripped. Here is a fictional example:
