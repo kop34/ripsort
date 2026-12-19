@@ -43,6 +43,9 @@ internal sealed class MainWindow : Window
     private Guid draftId = Guid.NewGuid();
     private string sourceFolder;
     private bool busy, closeAnyway;
+#if DEV
+    private MatchRecord lastMatch;
+#endif
 
     private string DraftDirectory { get { return Path.Combine(Path.GetDirectoryName(draftPath), "movies"); } }
     private string ExportPreference { get { return Path.Combine(Path.GetDirectoryName(draftPath), "export-folder.txt"); } }
@@ -75,6 +78,15 @@ internal sealed class MainWindow : Window
 
         var toolbar = new WrapPanel();
         toolbar.Children.AddRange(new Control[] { open, addDisc, resume, matchExtras, categorize, export });
+#if DEV
+        Title = "Rip Sort Dev";
+        var saveCase = Ui.Button("Save test case");
+        saveCase.Click += async delegate {
+            try { status.Text = "Test case saved to " + SaveTestCase(); }
+            catch (Exception error) { await ShowError(error); }
+        };
+        toolbar.Children.Add(saveCase);
+#endif
         var name = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 0, 0, 8) };
         name.Children.Add(Ui.Text("Movie folder"));
         movie.Margin = new Thickness(8, 0, 0, 0);
@@ -475,6 +487,17 @@ internal sealed class MainWindow : Window
             var candidates = match.Candidates.Select(list => list.Select(index => eligible[index]).ToList()).ToList();
             var choices = MatchGuide.InitialChoices(match, eligible);
             if (!await ReviewMatches(dialog, entries, candidates, choices)) return;
+#if DEV
+            lastMatch = new MatchRecord {
+                Listing = input.Text,
+                Release = releases.Count > 0 && release.SelectedIndex >= 0 ? releases[release.SelectedIndex].Item1 : null,
+                Prefer = (prefer.Text ?? "").Trim(),
+                ListedNames = new HashSet<string>(entries.Select(entry => entry.Item3)),
+                AutoMatch = new Dictionary<Clip, string>()
+            };
+            for (int i = 0; i < entries.Count; i++)
+                if (match.Picked[i] >= 0) lastMatch.AutoMatch[eligible[match.Picked[i]]] = entries[i].Item3;
+#endif
             MatchGuide.ApplyChoices(match, choices);
             await MatchGuide.GuideRemaining(GridClips(), match, choices, proposal => {
                 ShowClips();
@@ -621,6 +644,14 @@ internal sealed class MainWindow : Window
             if (confirmed == null) return;
             root = confirmed.Item1;
             var plan = confirmed.Item2;
+#if DEV
+            string caseFolder = SaveTestCase();
+            // What the export actually writes, after any last edits in Review export. Not read by the eval.
+            File.WriteAllLines(Path.Combine(caseFolder, "export.txt"),
+                new[] { "# The final export: source file, tab, destination under the export folder. Not read by the eval." }
+                .Concat(plan.Files.Select(file => Path.GetFileName(file.Key) + "\t"
+                    + file.Value.Substring(root.Length).TrimStart('\\', '/'))));
+#endif
             Directory.CreateDirectory(Path.GetDirectoryName(ExportPreference));
             File.WriteAllText(ExportPreference, root);
             SetBusy(true);
@@ -632,6 +663,9 @@ internal sealed class MainWindow : Window
             });
             await Task.Run(() => plan.Copy(root, progress));
             status.Text = string.Format("Exported {0} files to {1}. {2}", plan.Files.Count, root, warning);
+#if DEV
+            status.Text += " Test case saved to " + caseFolder;
+#endif
         }
         catch (Exception error)
         {
@@ -640,6 +674,14 @@ internal sealed class MainWindow : Window
         }
         finally { SetBusy(false); }
     }
+
+#if DEV
+    private string SaveTestCase()
+    {
+        grid.CommitEdit();
+        return TestCase.Save(movie.Text ?? "", GridClips(), discFolders.Count, lastMatch);
+    }
+#endif
 
     /// <summary>Shows the export plan; returns the destination and the plan to copy, or null.</summary>
     private async Task<Tuple<string, ExportPlan>> Confirm(List<Clip> clips, string root)

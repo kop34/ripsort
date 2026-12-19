@@ -30,6 +30,12 @@ if ($Dev) {
         -p:PublishSingleFile=true -p:Flavor=Dev
     if ($LASTEXITCODE -ne 0) { throw "Dev build failed with exit code $LASTEXITCODE." }
     Write-Output (Join-Path $output 'RipSortDev.exe')
+    # The same for the Avalonia app.
+    $desktopOutput = Join-Path $output 'desktop'
+    & dotnet publish $desktopProject -nologo -c Release -r win-x64 --no-self-contained -o $desktopOutput `
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Flavor=Dev
+    if ($LASTEXITCODE -ne 0) { throw "Desktop dev build failed with exit code $LASTEXITCODE." }
+    Write-Output (Join-Path $desktopOutput 'RipSortDev.exe')
 }
 if ($Desktop) {
     # The Avalonia app, the one that also runs on macOS. Packaging it for the Mac is the next phase.
