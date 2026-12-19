@@ -74,7 +74,7 @@ Each folder in `tests\cases` holds a pasted listing (`listing.txt`), the rip's f
 
 The Avalonia app, which also runs on macOS, builds with `.\build.ps1 -Desktop` into `bin\desktop\RipSort.exe`. The Mac `RipSort.app` is built by GitHub Actions (`.github/workflows/build.yml`, using `packaging/macos/bundle.sh`), which also runs the self-test and eval on Windows and macOS for every push and pull request. Pushing a `v*` tag collects the Windows exe and both Mac zips into a draft release.
 
-To collect a new case, run `.\build.ps1 -Dev` and use `bin\RipSortDev.exe` for the rip. Once the clips are matched and named, **Save test case** (or export, which also saves one) writes a `<movie folder> - test case` folder next to the rip folder, with `listing.txt` (the pasted text), `clips.txt` (the runtimes read from the MKVs), `expected.txt` (the files as you left them) and `before.txt` (what the automatic pass picked). Check the lines `expected.txt` marks `check`, then move the folder into `tests\cases`.
+To collect a new case, run `.\build.ps1 -Dev` and use `bin\RipSortDev.exe` (or `bin\desktop\RipSortDev.exe`, the Avalonia app) for the rip. Once the clips are matched and named, **Save test case** (or export, which also saves one) writes a `<movie folder> - test case` folder next to the rip folder, with `listing.txt` (the pasted text), `clips.txt` (the runtimes read from the MKVs), `expected.txt` (the files as you left them) and `before.txt` (what the automatic pass picked). Check the lines `expected.txt` marks `check`, then move the folder into `tests\cases`.
 
 ## Reporting an issue
 
